@@ -11,6 +11,8 @@ public sealed class PurchaseOrderLineRowViewModel
 
     public string ProductSku { get; init; } = string.Empty;
 
+    public string? ProductBarcode { get; init; }
+
     public string ProductName { get; init; } = string.Empty;
 
     public int QuantityOrdered { get; init; }
@@ -46,6 +48,47 @@ public sealed class AddPurchaseOrderLineFormModel : IValidatableObject
     }
 }
 
+public sealed class InvoiceNewProductFormModel : IValidatableObject
+{
+    private const decimal MaxMoney = 999_999.99m;
+
+    [Required(ErrorMessage = "SKU is required.")]
+    [StringLength(96, MinimumLength = 1)]
+    [Display(Name = "SKU")]
+    public string Sku { get; set; } = string.Empty;
+
+    [Required(ErrorMessage = "Product name is required.")]
+    [StringLength(256, MinimumLength = 1)]
+    [Display(Name = "Product name")]
+    public string Name { get; set; } = string.Empty;
+
+    [StringLength(128)]
+    [Display(Name = "Category")]
+    public string Category { get; set; } = string.Empty;
+
+    [Display(Name = "Brand")]
+    public Guid? BrandId { get; set; }
+
+    [StringLength(128)]
+    [Display(Name = "Barcode")]
+    public string? Barcode { get; set; }
+
+    [Display(Name = "Cost (USD)")]
+    public decimal Cost { get; set; }
+
+    [Display(Name = "Price (USD)")]
+    public decimal Price { get; set; }
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (Price < 0m || Price > MaxMoney)
+            yield return new ValidationResult($"Price must be between 0 and {MaxMoney:N2}.", new[] { nameof(Price) });
+
+        if (Cost < 0m || Cost > MaxMoney)
+            yield return new ValidationResult($"Cost must be between 0 and {MaxMoney:N2}.", new[] { nameof(Cost) });
+    }
+}
+
 public sealed class PurchaseOrderDetailViewModel
 {
     public Guid PurchaseOrderId { get; init; }
@@ -73,7 +116,13 @@ public sealed class PurchaseOrderDetailViewModel
 
     public IReadOnlyList<CatalogProductOption> ProductOptions { get; init; } = Array.Empty<CatalogProductOption>();
 
+    public IReadOnlyList<CatalogCategory> CategoryOptions { get; init; } = Array.Empty<CatalogCategory>();
+
+    public IReadOnlyList<CatalogBrand> BrandOptions { get; init; } = Array.Empty<CatalogBrand>();
+
     public AddPurchaseOrderLineFormModel NewLine { get; init; } = new();
+
+    public InvoiceNewProductFormModel NewProduct { get; init; } = new();
 
     public bool OpenAddLineModal { get; init; }
 }
@@ -85,4 +134,8 @@ public sealed class CatalogProductOption
     public string Sku { get; init; } = string.Empty;
 
     public string Name { get; init; } = string.Empty;
+
+    public string? Barcode { get; init; }
+
+    public decimal Cost { get; init; }
 }

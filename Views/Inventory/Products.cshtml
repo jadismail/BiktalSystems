@@ -120,19 +120,19 @@
 
     <div class="bk-table-wrap bk-products-table-wrap">
         <div class="table-responsive">
-            <table class="table table-hover align-middle mb-0">
+            <table class="table table-hover align-middle mb-0 bk-products-table">
                 <thead class="table-light">
                     <tr>
-                        <th scope="col">Name</th>
-                        <th class="text-end" scope="col">Price</th>
-                        <th scope="col">Category</th>
-                        <th scope="col">Brand</th>
-                        <th class="text-end" scope="col">Stock</th>
-                        <th scope="col">SKU</th>
-                        <th scope="col">Barcode</th>
-                        <th class="text-end" scope="col">Cost</th>
-                        <th class="text-end" scope="col">Margin</th>
-                        <th class="text-end" scope="col" style="width:5rem">Actions</th>
+                        <th class="bk-products-col-name" scope="col">Name</th>
+                        <th class="text-end bk-products-col-price" scope="col">Price</th>
+                        <th class="bk-products-col-category" scope="col">Category</th>
+                        <th class="bk-products-col-brand" scope="col">Brand</th>
+                        <th class="text-end bk-products-col-stock" scope="col">Stock</th>
+                        <th class="bk-products-col-sku" scope="col">SKU</th>
+                        <th class="bk-products-col-barcode" scope="col">Barcode</th>
+                        <th class="text-end bk-products-col-cost" scope="col">Cost</th>
+                        <th class="text-end bk-products-col-margin" scope="col">Margin</th>
+                        <th class="text-end bk-products-col-actions" scope="col">Actions</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -155,10 +155,10 @@
                             var margin = ProductCatalogDisplay.MarkupOnCostPercent(p.Price, p.Cost);
                             var searchHaystack = $"{p.Sku} {p.Barcode ?? ""} {p.Name} {p.Category} {p.Brand?.Name ?? ""}".ToLowerInvariant();
                             <tr class="bk-product-row" data-bk-search="@WebUtility.HtmlEncode(searchHaystack)">
-                                <td class="fw-semibold">@p.Name</td>
-                                <td class="text-end font-monospace small">@p.Price.ToString("C2", money)</td>
-                                <td><span class="badge rounded-pill text-bg-light border">@p.Category</span></td>
-                                <td>
+                                <td class="fw-semibold bk-products-col-name">@p.Name</td>
+                                <td class="text-end font-monospace small bk-products-col-price">@p.Price.ToString("C2", money)</td>
+                                <td class="bk-products-col-category"><span class="badge rounded-pill text-bg-light border">@p.Category</span></td>
+                                <td class="bk-products-col-brand">
                                     @if (p.Brand is null)
                                     {
                                         <span class="text-muted small">—</span>
@@ -168,9 +168,9 @@
                                         <span class="badge rounded-pill text-bg-light border text-secondary">@p.Brand.Name</span>
                                     }
                                 </td>
-                                <td class="text-end font-monospace @(p.StockQuantity <= 0 ? "text-danger fw-bold" : null)">@p.StockQuantity.ToString("N0", money)</td>
-                                <td class="font-monospace small fw-semibold text-nowrap">@p.Sku</td>
-                                <td class="font-monospace small">
+                                <td class="text-end font-monospace bk-products-col-stock @(p.StockQuantity <= 0 ? "text-danger fw-bold" : null)">@p.StockQuantity.ToString("N0", money)</td>
+                                <td class="font-monospace small fw-semibold bk-products-col-sku" title="@p.Sku">@p.Sku</td>
+                                <td class="font-monospace small bk-products-col-barcode" title="@p.Barcode">
                                     @if (string.IsNullOrWhiteSpace(p.Barcode))
                                     {
                                         <span class="text-muted">—</span>
@@ -180,8 +180,8 @@
                                         @p.Barcode
                                     }
                                 </td>
-                                <td class="text-end font-monospace small">@p.Cost.ToString("C2", money)</td>
-                                <td class="text-end font-monospace small fw-semibold">
+                                <td class="text-end font-monospace small bk-products-col-cost">@p.Cost.ToString("C2", money)</td>
+                                <td class="text-end font-monospace small fw-semibold bk-products-col-margin">
                                     @if (margin is null)
                                     {
                                         <span class="text-muted">—</span>
@@ -192,7 +192,7 @@
                                         <span class="@cls">@margin.Value.ToString("N1", money)%</span>
                                     }
                                 </td>
-                                <td class="text-end">
+                                <td class="text-end bk-products-col-actions">
                                     <div class="d-inline-flex gap-1 justify-content-end">
                                         <a asp-action="Products" asp-route-editId="@p.Id" class="btn btn-sm btn-outline-primary" title="Edit @p.Name">
                                             <i class="bi bi-pencil" aria-hidden="true"></i>

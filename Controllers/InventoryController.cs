@@ -1053,12 +1053,15 @@ public sealed class InventoryController : Controller
             });
         }
 
-        if (model.SupplierId is Guid postedSupplierId && postedSupplierId != Guid.Empty &&
-            !await _db.CatalogSuppliers.AnyAsync(s => s.Id == postedSupplierId, cancellationToken))
+        CatalogSupplier? supplier = null;
+        if (model.SupplierId is Guid postedSupplierId && postedSupplierId != Guid.Empty)
+            supplier = await _db.CatalogSuppliers.FirstOrDefaultAsync(s => s.Id == postedSupplierId, cancellationToken);
+
+        if (supplier is null)
         {
             ModelState.AddModelError(
                 $"{nameof(PurchaseOrdersPageViewModel.NewOrder)}.{nameof(CreatePurchaseOrderFormModel.SupplierId)}",
-                "That supplier is no longer in the directory.");
+                "Select a supplier from the directory.");
             var listBad = await BuildPurchaseOrdersPageAsync(cancellationToken);
             return View("PurchaseOrders", new PurchaseOrdersPageViewModel
             {
@@ -1069,28 +1072,8 @@ public sealed class InventoryController : Controller
             });
         }
 
-        // Prefer directory match when a free-typed name matches an existing supplier.
-        Guid? supplierId = null;
-        string supplierName;
-        if (model.SupplierId is Guid sid && sid != Guid.Empty)
-        {
-            var sup = await _db.CatalogSuppliers.FirstAsync(s => s.Id == sid, cancellationToken);
-            supplierId = sup.Id;
-            supplierName = sup.Name;
-        }
-        else
-        {
-            supplierName = model.SupplierName!.Trim();
-            var match = await _db.CatalogSuppliers.AsNoTracking()
-                .FirstOrDefaultAsync(
-                    s => s.Name.ToUpper() == supplierName.ToUpperInvariant(),
-                    cancellationToken);
-            if (match is not null)
-            {
-                supplierId = match.Id;
-                supplierName = match.Name;
-            }
-        }
+        var supplierId = supplier.Id;
+        var supplierName = supplier.Name;
 
         DateTimeOffset? expected = model.ExpectedDate is { } d
             ? new DateTimeOffset(DateTime.SpecifyKind(d.Date, DateTimeKind.Unspecified), TimeSpan.Zero)
@@ -1219,23 +1202,33 @@ public sealed class InventoryController : Controller
         var line = await _db.PurchaseOrderLines.Include(l => l.PurchaseOrder)
             .FirstOrDefaultAsync(l => l.Id == lineId, cancellationToken);
         if (line is null)
+        {
+            if (WantsJson())
+                return Json(new { ok = false, error = "That invoice line was not found." });
             return RedirectToAction(nameof(PurchaseOrders));
+        }
 
         var poId = line.PurchaseOrderId;
         if (line.PurchaseOrder.Status != PurchaseOrderStatus.Draft)
         {
+            if (WantsJson())
+                return Json(new { ok = false, error = "Lines can only be edited while the invoice is being entered." });
             TempData["PoError"] = "Lines can only be edited while the PO is a draft.";
             return RedirectToAction(nameof(PurchaseOrderDetail), new { id = poId });
         }
 
         if (quantityOrdered < 1 || quantityOrdered > 99_999_999)
         {
+            if (WantsJson())
+                return Json(new { ok = false, error = "Quantity must be between 1 and 99,999,999." });
             TempData["PoError"] = "Quantity must be between 1 and 99,999,999.";
             return RedirectToAction(nameof(PurchaseOrderDetail), new { id = poId });
         }
 
         if (unitCost < 0.01m || unitCost > 999_999.99m)
         {
+            if (WantsJson())
+                return Json(new { ok = false, error = "Unit cost must be between 0.01 and 999,999.99." });
             TempData["PoError"] = "Unit cost must be between 0.01 and 999,999.99.";
             return RedirectToAction(nameof(PurchaseOrderDetail), new { id = poId });
         }
@@ -1245,8 +1238,140 @@ public sealed class InventoryController : Controller
         line.PurchaseOrder.ModifiedAtUtc = DateTimeOffset.UtcNow;
         await _db.SaveChangesAsync(cancellationToken);
 
+        if (WantsJson())
+        {
+            var orderTotal = await _db.PurchaseOrderLines
+                .Where(l => l.PurchaseOrderId == poId)
+                .SumAsync(l => l.QuantityOrdered * l.UnitCost, cancellationToken);
+            return Json(new
+            {
+                ok = true,
+                quantityOrdered = line.QuantityOrdered,
+                unitCost = line.UnitCost,
+                lineTotal = line.QuantityOrdered * line.UnitCost,
+                orderTotal
+            });
+        }
+
         TempData["PoMessage"] = "Line updated.";
         return RedirectToAction(nameof(PurchaseOrderDetail), new { id = poId });
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> CreateInvoiceCatalogProduct(
+        Guid purchaseOrderId,
+        [Bind(Prefix = nameof(PurchaseOrderDetailViewModel.NewProduct))] InvoiceNewProductFormModel model,
+        CancellationToken cancellationToken)
+    {
+        var po = await _db.PurchaseOrders.AsNoTracking()
+            .FirstOrDefaultAsync(p => p.Id == purchaseOrderId, cancellationToken);
+        if (po is null || po.Status != PurchaseOrderStatus.Draft)
+        {
+            if (WantsJson())
+                return Json(new { ok = false, error = "This invoice is no longer open for entry." });
+            return RedirectToAction(nameof(PurchaseOrders));
+        }
+
+        var errors = new List<string>();
+        var sku = (model.Sku ?? string.Empty).Trim();
+        var name = (model.Name ?? string.Empty).Trim();
+        if (sku.Length == 0)
+            errors.Add("SKU is required.");
+        if (name.Length == 0)
+            errors.Add("Product name is required.");
+
+        var skuNormalized = sku.ToUpperInvariant();
+        if (skuNormalized.Length > 0 &&
+            await _db.CatalogProducts.AnyAsync(p => p.Sku.ToUpper() == skuNormalized, cancellationToken))
+            errors.Add("That SKU is already in use. Choose another SKU.");
+
+        var barcodeNorm = string.IsNullOrWhiteSpace(model.Barcode) ? null : model.Barcode.Trim();
+        if (barcodeNorm is not null &&
+            await _db.CatalogProducts.AnyAsync(
+                p => p.Barcode != null && p.Barcode.ToUpper() == barcodeNorm.ToUpperInvariant(),
+                cancellationToken))
+            errors.Add("That barcode is already assigned to another product.");
+
+        var categoryOptions = await LoadOrderedCategoriesAsync(cancellationToken);
+        string? categoryToStore = null;
+        if (categoryOptions.Count == 0)
+            errors.Add("Add at least one category under Inventory → Categories before you can add products.");
+        else if (string.IsNullOrWhiteSpace(model.Category))
+            errors.Add("Please select a category.");
+        else
+        {
+            var submitted = model.Category.Trim();
+            var match = categoryOptions.FirstOrDefault(c =>
+                string.Equals(c.Name, submitted, StringComparison.OrdinalIgnoreCase));
+            if (match is null)
+                errors.Add("Select a category from the list only.");
+            else
+                categoryToStore = match.Name;
+        }
+
+        Guid? brandIdToStore = null;
+        if (model.BrandId is { } postedBrand && postedBrand != Guid.Empty)
+        {
+            if (!await _db.CatalogBrands.AnyAsync(b => b.Id == postedBrand, cancellationToken))
+                errors.Add("Select a brand from the list only.");
+            else
+                brandIdToStore = postedBrand;
+        }
+
+        const decimal maxMoney = 999_999.99m;
+        if (model.Cost < 0m || model.Cost > maxMoney)
+            errors.Add($"Cost must be between 0 and {maxMoney:N2}.");
+        if (model.Price < 0m || model.Price > maxMoney)
+            errors.Add($"Price must be between 0 and {maxMoney:N2}.");
+
+        if (errors.Count > 0)
+        {
+            if (WantsJson())
+                return Json(new { ok = false, error = string.Join(" ", errors), errors });
+
+            foreach (var err in errors)
+                ModelState.AddModelError(string.Empty, err);
+            var vmErr = await BuildPurchaseOrderDetailAsync(purchaseOrderId, null, true, cancellationToken);
+            return vmErr is null ? NotFound() : View("PurchaseOrderDetail", vmErr);
+        }
+
+        var productId = Guid.NewGuid();
+        var cost = decimal.Round(model.Cost, 2, MidpointRounding.AwayFromZero);
+        var price = decimal.Round(model.Price, 2, MidpointRounding.AwayFromZero);
+        _db.CatalogProducts.Add(new CatalogProduct
+        {
+            Id = productId,
+            Sku = sku,
+            Name = name,
+            Category = categoryToStore!,
+            BrandId = brandIdToStore,
+            Barcode = barcodeNorm,
+            Cost = cost,
+            Price = price,
+            StockQuantity = 0,
+            CreatedAtUtc = DateTimeOffset.UtcNow
+        });
+        await _db.SaveChangesAsync(cancellationToken);
+
+        if (WantsJson())
+        {
+            return Json(new
+            {
+                ok = true,
+                product = new
+                {
+                    id = productId,
+                    sku,
+                    name,
+                    barcode = barcodeNorm,
+                    cost
+                }
+            });
+        }
+
+        TempData["PoMessage"] = $"“{name}” was added to the catalog. Add it to the invoice.";
+        return RedirectToAction(nameof(PurchaseOrderDetail), new { id = purchaseOrderId });
     }
 
     [HttpPost]
@@ -1582,6 +1707,7 @@ public sealed class InventoryController : Controller
                 LineId = l.Id,
                 CatalogProductId = l.CatalogProductId,
                 ProductSku = l.CatalogProduct.Sku,
+                ProductBarcode = l.CatalogProduct.Barcode,
                 ProductName = l.CatalogProduct.Name,
                 QuantityOrdered = l.QuantityOrdered,
                 UnitCost = l.UnitCost,
@@ -1596,7 +1722,9 @@ public sealed class InventoryController : Controller
             {
                 Id = p.Id,
                 Sku = p.Sku,
-                Name = p.Name
+                Name = p.Name,
+                Barcode = p.Barcode,
+                Cost = p.Cost
             })
             .ToListAsync(cancellationToken);
 
@@ -1613,10 +1741,16 @@ public sealed class InventoryController : Controller
             CreatedAtUtc = po.CreatedAtUtc,
             Lines = lineRows,
             ProductOptions = productOptions,
+            CategoryOptions = await LoadOrderedCategoriesAsync(cancellationToken),
+            BrandOptions = await LoadOrderedBrandsAsync(cancellationToken),
             NewLine = newLine ?? new AddPurchaseOrderLineFormModel(),
             OpenAddLineModal = openAddLineModal
         };
     }
+
+    private bool WantsJson() =>
+        string.Equals(Request.Headers["X-Requested-With"], "XMLHttpRequest", StringComparison.OrdinalIgnoreCase)
+        || (Request.Headers.Accept.ToString()?.Contains("application/json", StringComparison.OrdinalIgnoreCase) ?? false);
 
     public async Task<IActionResult> SupplierNotes(CancellationToken cancellationToken)
     {

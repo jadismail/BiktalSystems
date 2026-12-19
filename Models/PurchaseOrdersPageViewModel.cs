@@ -24,7 +24,7 @@ public sealed class PurchaseOrdersPageViewModel
 {
     public IReadOnlyList<PurchaseOrderListRowViewModel> Orders { get; init; } = Array.Empty<PurchaseOrderListRowViewModel>();
 
-    /// <summary>Suppliers from the directory (optional pick when creating a PO).</summary>
+    /// <summary>Suppliers from the directory (required pick when creating a PO).</summary>
     public IReadOnlyList<CatalogSupplierOption> SupplierOptions { get; init; } = Array.Empty<CatalogSupplierOption>();
 
     public CreatePurchaseOrderFormModel NewOrder { get; init; } = new();
@@ -43,12 +43,8 @@ public sealed class CatalogSupplierOption
 
 public sealed class CreatePurchaseOrderFormModel : IValidatableObject
 {
-    [Display(Name = "Supplier from directory")]
+    [Display(Name = "Supplier")]
     public Guid? SupplierId { get; set; }
-
-    [StringLength(256)]
-    [Display(Name = "Or supplier name")]
-    public string? SupplierName { get; set; }
 
     [StringLength(2000)]
     [Display(Name = "Notes")]
@@ -60,11 +56,9 @@ public sealed class CreatePurchaseOrderFormModel : IValidatableObject
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
-        var hasId = SupplierId is Guid g && g != Guid.Empty;
-        var hasName = !string.IsNullOrWhiteSpace(SupplierName);
-        if (!hasId && !hasName)
+        if (SupplierId is not Guid g || g == Guid.Empty)
             yield return new ValidationResult(
-                "Select a supplier from the directory or type a supplier name.",
-                new[] { nameof(SupplierId), nameof(SupplierName) });
+                "Select a supplier from the directory.",
+                new[] { nameof(SupplierId) });
     }
 }

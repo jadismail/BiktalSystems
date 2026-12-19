@@ -1,5 +1,6 @@
 @model Biktal.WebMVC.Models.PurchaseOrderDetailViewModel
 @using System.Globalization
+@using System.Text.Json
 @using Biktal.Domain.Inventory
 @{
     var money = CultureInfo.GetCultureInfo("en-US");
@@ -24,6 +25,12 @@
         PurchaseOrderStatus.Cancelled => "text-bg-dark",
         _ => "text-bg-light border"
     };
+    var productJson = JsonSerializer.Serialize(
+        Model.ProductOptions.Select(p => new { id = p.Id, sku = p.Sku, name = p.Name, barcode = p.Barcode, cost = p.Cost }),
+        new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+    var selectedProduct = Model.NewLine.CatalogProductId != Guid.Empty
+        ? Model.ProductOptions.FirstOrDefault(p => p.Id == Model.NewLine.CatalogProductId)
+        : null;
 }
 
 <div class="container pb-5 pt-3 bk-po-detail-page">
@@ -121,8 +128,12 @@
 
     <div class="d-flex flex-wrap align-items-baseline justify-content-between gap-2 mb-2">
         <h2 class="h5 fw-bold mb-0">Invoice lines</h2>
-        <p class="small text-muted mb-0 fw-semibold">Total <span class="font-monospace text-body">@Model.OrderTotal.ToString("C2", money)</span></p>
+        <p class="small text-muted mb-0 fw-semibold">Total <span class="font-monospace text-body" id="bk-po-order-total">@Model.OrderTotal.ToString("C2", money)</span></p>
     </div>
+    @if (canEdit)
+    {
+        <p class="small text-muted mb-2" id="bk-po-save-status" aria-live="polite"></p>
+    }
 
     <div class="bk-table-wrap mb-3">
         <div class="table-responsive">
@@ -130,16 +141,15 @@
                 <thead class="table-light">
                     <tr>
                         <th scope="col">Product</th>
+                        <th class="text-end" scope="col">Qty</th>
+                        <th class="text-end" scope="col">Unit cost</th>
+                        <th class="text-end" scope="col">Total</th>
                         @if (canEdit)
                         {
-                            <th class="text-end" scope="col" colspan="3">Qty · Cost · Total</th>
                             <th class="text-end" scope="col" style="width:3rem"></th>
                         }
                         else
                         {
-                            <th class="text-end" scope="col">Qty</th>
-                            <th class="text-end" scope="col">Unit cost</th>
-                            <th class="text-end" scope="col">Total</th>
                             <th class="text-end" scope="col">In stock</th>
                         }
                     </tr>
@@ -160,25 +170,35 @@
                     {
                         foreach (var line in Model.Lines)
                         {
-                            <tr>
-                                <td>
+                            <tr class="bk-po-line-row" data-line-id="@line.LineId">
+                                <td class="bk-po-product-cell">
                                     <div class="fw-semibold">@line.ProductName</div>
-                                    <div class="font-monospace small text-muted">@line.ProductSku</div>
+                                    <div class="font-monospace small text-muted bk-po-sku">
+                                        @line.ProductSku
+                                        @if (!string.IsNullOrWhiteSpace(line.ProductBarcode))
+                                        {
+                                            <span class="ms-2">@line.ProductBarcode</span>
+                                        }
+                                    </div>
                                 </td>
                                 @if (canEdit)
                                 {
-                                    <td colspan="3">
-                                        <form asp-action="UpdatePurchaseOrderLine" method="post" class="bk-po-line-edit w-100 justify-content-end">
-                                            @Html.AntiForgeryToken()
-                                            <input type="hidden" name="lineId" value="@line.LineId" />
-                                            <input type="number" name="quantityOrdered" class="form-control form-control-sm font-monospace text-end bk-po-qty"
-                                                   min="1" max="99999999" value="@line.QuantityOrdered" required aria-label="Quantity" />
-                                            <input type="number" name="unitCost" class="form-control form-control-sm font-monospace text-end bk-po-cost"
-                                                   min="0.01" max="999999.99" step="0.01" value="@line.UnitCost.ToString(CultureInfo.InvariantCulture)" required aria-label="Unit cost" />
-                                            <span class="font-monospace small text-muted bk-po-line-total">@line.LineTotal.ToString("C2", money)</span>
-                                            <button type="submit" class="btn btn-sm btn-outline-secondary">Save</button>
-                                        </form>
+                                    <td class="text-end">
+                                        <input type="number" class="form-control bk-po-qty ms-auto"
+                                               min="1" max="99999999" step="1" inputmode="numeric"
+                                               value="@line.QuantityOrdered"
+                                               data-po-qty required aria-label="Quantity for @line.ProductName" />
                                     </td>
+                                    <td class="text-end">
+                                        <label class="bk-po-cost-field ms-auto">
+                                            <span class="bk-po-cost-prefix" aria-hidden="true">$</span>
+                                            <input type="number" class="form-control bk-po-cost"
+                                                   min="0.01" max="999999.99" step="0.01" inputmode="decimal"
+                                                   value="@line.UnitCost.ToString(CultureInfo.InvariantCulture)"
+                                                   data-po-cost required aria-label="Unit cost for @line.ProductName" />
+                                        </label>
+                                    </td>
+                                    <td class="text-end font-monospace small fw-semibold bk-po-line-total">@line.LineTotal.ToString("C2", money)</td>
                                     <td class="text-end">
                                         <form asp-action="DeletePurchaseOrderLine" method="post" class="d-inline" onsubmit="return confirm('Remove this line?');">
                                             @Html.AntiForgeryToken()
@@ -198,6 +218,16 @@
                         }
                     }
                 </tbody>
+                @if (Model.Lines.Count > 0)
+                {
+                    <tfoot>
+                        <tr>
+                            <th scope="row" colspan="3" class="text-end">Invoice total</th>
+                            <td class="text-end font-monospace fw-bold" id="bk-po-order-total-foot">@Model.OrderTotal.ToString("C2", money)</td>
+                            <td></td>
+                        </tr>
+                    </tfoot>
+                }
             </table>
         </div>
     </div>
@@ -238,14 +268,25 @@
 
 @if (canEdit)
 {
+    <form id="bk-po-ajax-form" class="d-none">
+        @Html.AntiForgeryToken()
+    </form>
+    <input type="hidden" id="bk-po-id" value="@Model.PurchaseOrderId" />
+    <input type="hidden" id="bk-po-update-line-url" value="@Url.Action("UpdatePurchaseOrderLine")" />
+    <input type="hidden" id="bk-po-create-product-url" value="@Url.Action("CreateInvoiceCatalogProduct")" />
+    <script type="application/json" id="bk-po-products-json">@Html.Raw(productJson)</script>
+
     <div class="modal fade" id="bk-add-po-line-modal" tabindex="-1" aria-labelledby="bk-add-po-line-modal-title" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
             <div class="modal-content border-0 shadow-lg">
                 <div class="modal-header border-0 pb-0">
-                    <h2 class="modal-title h5 fw-bold" id="bk-add-po-line-modal-title">Add line</h2>
+                    <div>
+                        <h2 class="modal-title h5 fw-bold" id="bk-add-po-line-modal-title">Add line</h2>
+                        <p class="small text-muted mb-0 fw-semibold">Search, scan a barcode, or add a new product if it is not in the catalog yet.</p>
+                    </div>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
-                <div class="modal-body pt-2">
+                <div class="modal-body pt-3">
                     <form asp-action="AddPurchaseOrderLine" method="post" id="bk-add-po-line-form">
                         @Html.AntiForgeryToken()
                         <input type="hidden" name="purchaseOrderId" value="@Model.PurchaseOrderId" />
@@ -253,18 +294,106 @@
                         {
                             <div asp-validation-summary="All" class="alert alert-danger py-2 small mb-3" role="alert"></div>
                         }
-                        <div class="mb-3">
-                            <label asp-for="NewLine.CatalogProductId" class="form-label fw-semibold small"></label>
-                            <select asp-for="NewLine.CatalogProductId" class="form-select" required>
-                                <option value="">Choose product…</option>
-                                @foreach (var p in Model.ProductOptions)
-                                {
-                                    <option value="@p.Id">@p.Name (@p.Sku)</option>
-                                }
-                            </select>
+
+                        <div id="bk-po-existing-product">
+                            <label class="form-label fw-semibold small" for="bk-po-product-search">Product</label>
+                            <div class="bk-combo mb-2" id="bk-po-product-combo">
+                                <input type="hidden" asp-for="NewLine.CatalogProductId" id="bk-po-product-id" />
+                                <div class="bk-combo-field">
+                                    <i class="bi bi-upc-scan bk-combo-icon" aria-hidden="true"></i>
+                                    <input type="text"
+                                           id="bk-po-product-search"
+                                           class="form-control bk-combo-input"
+                                           autocomplete="off"
+                                           placeholder="Type name or SKU, or scan barcode…"
+                                           value="@(selectedProduct is null ? "" : $"{selectedProduct.Name} ({selectedProduct.Sku})")"
+                                           aria-autocomplete="list"
+                                           aria-controls="bk-po-product-dd"
+                                           aria-expanded="false" />
+                                </div>
+                                <div class="bk-combo-dd d-none" id="bk-po-product-dd" role="listbox"></div>
+                            </div>
+                            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                                <p class="small text-muted mb-0" id="bk-po-product-picked">
+                                    @(selectedProduct is null ? "No product selected yet." : $"Selected: {selectedProduct.Name}")
+                                </p>
+                                <button type="button" class="btn btn-sm btn-outline-primary fw-semibold" id="bk-po-show-new-product">
+                                    <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>New product
+                                </button>
+                            </div>
                             <span asp-validation-for="NewLine.CatalogProductId" class="text-danger small d-block mt-1"></span>
                         </div>
-                        <div class="row g-3">
+
+                        <div id="bk-po-new-product" class="d-none">
+                            <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+                                <h3 class="h6 fw-bold mb-0">Add new product</h3>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" id="bk-po-hide-new-product">Back to search</button>
+                            </div>
+                            <div class="alert alert-danger py-2 small d-none" id="bk-po-new-product-error" role="alert"></div>
+                            <div class="row g-3 mb-3">
+                                <div class="col-md-6">
+                                    <label class="form-label fw-semibold small" for="bk-po-new-sku">SKU</label>
+                                    <input id="bk-po-new-sku" name="NewProduct.Sku" class="form-control" autocomplete="off" placeholder="e.g. PHONE-16-128" />
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label fw-semibold small" for="bk-po-new-barcode">Barcode</label>
+                                    <input id="bk-po-new-barcode" name="NewProduct.Barcode" class="form-control font-monospace" autocomplete="off" placeholder="Scan or type (optional)" />
+                                </div>
+                                <div class="col-12">
+                                    <label class="form-label fw-semibold small" for="bk-po-new-name">Product name</label>
+                                    <input id="bk-po-new-name" name="NewProduct.Name" class="form-control" placeholder="Display name" />
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label fw-semibold small" for="bk-po-new-category">Category</label>
+                                    @if (Model.CategoryOptions.Count == 0)
+                                    {
+                                        <select id="bk-po-new-category" class="form-select" disabled>
+                                            <option>No categories — add some under Categories first</option>
+                                        </select>
+                                    }
+                                    else
+                                    {
+                                        <select id="bk-po-new-category" name="NewProduct.Category" class="form-select">
+                                            <option value="">Choose category…</option>
+                                            @foreach (var c in Model.CategoryOptions)
+                                            {
+                                                <option value="@c.Name">@c.Name</option>
+                                            }
+                                        </select>
+                                    }
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label fw-semibold small" for="bk-po-new-brand">Brand</label>
+                                    <select id="bk-po-new-brand" name="NewProduct.BrandId" class="form-select">
+                                        <option value="">No brand</option>
+                                        @foreach (var b in Model.BrandOptions)
+                                        {
+                                            <option value="@b.Id">@b.Name</option>
+                                        }
+                                    </select>
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label fw-semibold small" for="bk-po-new-cost">Cost (USD)</label>
+                                    <div class="input-group">
+                                        <span class="input-group-text">$</span>
+                                        <input id="bk-po-new-cost" name="NewProduct.Cost" class="form-control" type="number" min="0" max="999999.99" step="0.01" placeholder="0.00" />
+                                    </div>
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label fw-semibold small" for="bk-po-new-price">Price (USD)</label>
+                                    <div class="input-group">
+                                        <span class="input-group-text">$</span>
+                                        <input id="bk-po-new-price" name="NewProduct.Price" class="form-control" type="number" min="0" max="999999.99" step="0.01" placeholder="0.00" />
+                                    </div>
+                                </div>
+                            </div>
+                            <p class="small text-muted mb-3">Stock stays at zero until this invoice is accepted.</p>
+                            <button type="button" class="btn btn-primary fw-semibold mb-3" id="bk-po-save-new-product" @(Model.CategoryOptions.Count == 0 ? "disabled" : null)>
+                                Save product &amp; use it
+                            </button>
+                        </div>
+
+                        <div class="row g-3" id="bk-po-line-qty-cost">
                             <div class="col-6">
                                 <label asp-for="NewLine.QuantityOrdered" class="form-label fw-semibold small"></label>
                                 <input asp-for="NewLine.QuantityOrdered" class="form-control" type="number" min="1" max="99999999" step="1" />
@@ -281,7 +410,7 @@
                 </div>
                 <div class="modal-footer border-0 pt-0">
                     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button>
-                    <button type="submit" form="bk-add-po-line-form" class="btn btn-primary fw-semibold">Add line</button>
+                    <button type="submit" form="bk-add-po-line-form" class="btn btn-primary fw-semibold" id="bk-po-add-line-submit">Add line</button>
                 </div>
             </div>
         </div>
@@ -290,6 +419,10 @@
 
 @section Scripts {
     <partial name="_ValidationScriptsPartial" />
+    @if (canEdit)
+    {
+        <script src="~/js/invoice-entry.js" asp-append-version="true"></script>
+    }
     @if (Model.OpenAddLineModal)
     {
         <script>

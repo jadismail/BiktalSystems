@@ -1,7 +1,14 @@
 @model Biktal.WebMVC.Models.PurchaseOrdersPageViewModel
 @using System.Globalization
+@using System.Text.Json
 @using Biktal.Domain.Inventory
 @{
+    var supplierJson = JsonSerializer.Serialize(
+        Model.SupplierOptions.Select(s => new { id = s.Id, name = s.Name, code = s.Code }),
+        new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+    var selectedSupplier = Model.NewOrder.SupplierId is Guid sid && sid != Guid.Empty
+        ? Model.SupplierOptions.FirstOrDefault(s => s.Id == sid)
+        : null;
     var money = CultureInfo.GetCultureInfo("en-US");
     string StatusLabel(PurchaseOrderStatus s) => s switch
     {
@@ -157,21 +164,32 @@
                         <div asp-validation-summary="All" class="alert alert-danger py-2 small mb-3" role="alert"></div>
                     }
                     <div class="mb-3">
-                        <label asp-for="NewOrder.SupplierId" class="form-label fw-semibold small"></label>
-                        <select asp-for="NewOrder.SupplierId" class="form-select">
-                            <option value="">From directory…</option>
-                            @foreach (var s in Model.SupplierOptions)
-                            {
-                                <option value="@s.Id">@s.Name@(string.IsNullOrEmpty(s.Code) ? "" : $" ({s.Code})")</option>
-                            }
-                        </select>
+                        <label class="form-label fw-semibold small" for="bk-po-supplier-search">Supplier</label>
+                        <div class="bk-combo" id="bk-po-supplier-combo">
+                            <input type="hidden" asp-for="NewOrder.SupplierId" id="bk-po-supplier-id" />
+                            <div class="bk-combo-field">
+                                <i class="bi bi-search bk-combo-icon" aria-hidden="true"></i>
+                                <input type="text"
+                                       id="bk-po-supplier-search"
+                                       class="form-control bk-combo-input"
+                                       autocomplete="off"
+                                       placeholder="@(Model.SupplierOptions.Count == 0 ? "No suppliers in the directory" : "Type to search suppliers…")"
+                                       value="@(selectedSupplier is null ? "" : selectedSupplier.Name + (string.IsNullOrEmpty(selectedSupplier.Code) ? "" : $" ({selectedSupplier.Code})"))"
+                                       @(Model.SupplierOptions.Count == 0 ? "disabled" : null)
+                                       aria-autocomplete="list"
+                                       aria-controls="bk-po-supplier-dd"
+                                       aria-expanded="false" />
+                            </div>
+                            <div class="bk-combo-dd d-none" id="bk-po-supplier-dd" role="listbox"></div>
+                        </div>
+                        <p class="form-text small mb-0 mt-1">Type a name or code, then pick the supplier from the list.</p>
+                        @if (Model.SupplierOptions.Count == 0)
+                        {
+                            <p class="small text-warning mb-0 mt-1">Add suppliers under Inventory → Suppliers first.</p>
+                        }
                         <span asp-validation-for="NewOrder.SupplierId" class="text-danger small d-block mt-1"></span>
                     </div>
-                    <div class="mb-3">
-                        <label asp-for="NewOrder.SupplierName" class="form-label fw-semibold small"></label>
-                        <input asp-for="NewOrder.SupplierName" class="form-control" autocomplete="organization" placeholder="Or type a name" />
-                        <span asp-validation-for="NewOrder.SupplierName" class="text-danger small d-block mt-1"></span>
-                    </div>
+                    <script type="application/json" id="bk-po-suppliers-json">@Html.Raw(supplierJson)</script>
                     <div class="mb-3">
                         <label asp-for="NewOrder.ExpectedDate" class="form-label fw-semibold small">Invoice date</label>
                         <input asp-for="NewOrder.ExpectedDate" class="form-control" type="date" />
@@ -192,6 +210,7 @@
 
 @section Scripts {
     <partial name="_ValidationScriptsPartial" />
+    <script src="~/js/invoice-entry.js" asp-append-version="true"></script>
     @if (Model.OpenCreateModal)
     {
         <script>
