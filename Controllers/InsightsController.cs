@@ -448,7 +448,7 @@ public sealed class InsightsController : Controller
         });
 
         var records = posRecords.Concat(repairRecords).Concat(katshRecords).Concat(returnRecords)
-            .OrderBy(r => r.TimeUtc)
+            .OrderByDescending(r => r.TimeUtc)
             .ToList();
 
         return View(new InsightsDailyViewModel
