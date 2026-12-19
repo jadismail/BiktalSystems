@@ -56,7 +56,7 @@
             <h2 class="h6 fw-bold bk-hero-title text-reset">Customers</h2>
             <p class="small text-muted mb-0 fw-semibold">Profiles, notes, and loyalty balance.</p>
         </a>
-        <a asp-controller="Installments" asp-action="Index" class="bk-tile text-decoration-none">
+        <a asp-controller="Debits" asp-action="Index" class="bk-tile text-decoration-none">
             <div class="bk-tile-icon"><i class="bi bi-calendar2-range"></i></div>
             <h2 class="h6 fw-bold bk-hero-title text-reset">Debits</h2>
             <p class="small text-muted mb-0 fw-semibold">@Model.ActiveInstallmentPlanCount.ToString("N0", n) open debit(s) · balances owed.</p>

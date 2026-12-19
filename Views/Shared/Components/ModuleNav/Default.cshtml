@@ -114,8 +114,8 @@ else
             return true;
 
         if (string.Equals(link.Action, "Index", StringComparison.OrdinalIgnoreCase)
-            && string.Equals(controller, "Installments", StringComparison.OrdinalIgnoreCase)
-            && string.Equals(Model.Controller, "Installments", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(controller, "Debits", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(Model.Controller, "Debits", StringComparison.OrdinalIgnoreCase)
             && (string.Equals(Model.ActiveAction, "Detail", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(Model.ActiveAction, "New", StringComparison.OrdinalIgnoreCase)))
             return true;
@@ -154,9 +154,9 @@ else
             }
 
             if (string.Equals(child.Action, "Index", StringComparison.OrdinalIgnoreCase)
-                && string.Equals(childController, "Installments", StringComparison.OrdinalIgnoreCase))
+                && string.Equals(childController, "Debits", StringComparison.OrdinalIgnoreCase))
             {
-                return string.Equals(Model.Controller, "Installments", StringComparison.OrdinalIgnoreCase);
+                return string.Equals(Model.Controller, "Debits", StringComparison.OrdinalIgnoreCase);
             }
         }
 
@@ -166,11 +166,11 @@ else
 
     private bool IsCrmModule() =>
         string.Equals(Model.Controller, "Crm", StringComparison.OrdinalIgnoreCase)
-        || string.Equals(Model.Controller, "Installments", StringComparison.OrdinalIgnoreCase);
+        || string.Equals(Model.Controller, "Debits", StringComparison.OrdinalIgnoreCase);
 
     private bool IsCrmCustomerSection() =>
         (string.Equals(Model.Controller, "Crm", StringComparison.OrdinalIgnoreCase) && IsCrmCustomerAction(Model.ActiveAction))
-        || string.Equals(Model.Controller, "Installments", StringComparison.OrdinalIgnoreCase);
+        || string.Equals(Model.Controller, "Debits", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsCrmCustomerAction(string? action) =>
         action is "Customers" or "Customer" or "CreateCustomer" or "NewCustomer" or "UpdateCustomer"

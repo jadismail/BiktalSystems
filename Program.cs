@@ -99,6 +99,17 @@ app.UseAuthorization();
 
 app.MapStaticAssets();
 
+app.MapMethods("/Installments", ["GET", "HEAD"], (HttpContext context) =>
+{
+    var query = context.Request.QueryString.HasValue ? context.Request.QueryString.Value : "";
+    return Results.Redirect("/Debits" + query);
+});
+app.MapMethods("/Installments/{**path}", ["GET", "HEAD"], (string path, HttpContext context) =>
+{
+    var query = context.Request.QueryString.HasValue ? context.Request.QueryString.Value : "";
+    return Results.Redirect("/Debits/" + path + query);
+});
+
 app.MapControllerRoute(
         name: "default",
         pattern: "{controller=Home}/{action=Index}/{id?}")

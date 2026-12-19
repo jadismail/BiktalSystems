@@ -11,12 +11,12 @@ using Microsoft.EntityFrameworkCore;
 namespace Biktal.WebMVC.Controllers;
 
 [Authorize(Roles = AppRoleGroups.Sales)]
-public sealed class InstallmentsController : Controller
+public sealed class DebitsController : Controller
 {
     private readonly ApplicationDbContext _db;
     private readonly InstallmentPlanService _installments;
 
-    public InstallmentsController(ApplicationDbContext db, InstallmentPlanService installments)
+    public DebitsController(ApplicationDbContext db, InstallmentPlanService installments)
     {
         _db = db;
         _installments = installments;

@@ -124,7 +124,11 @@
                             var settled = row.Status == InstallmentPlanStatus.PaidOff;
                             <tr class="bk-debit-row @(settled ? "d-none" : null)"
                                 data-bk-settled="@(settled ? "1" : "0")"
-                                data-bk-search="@WebUtility.HtmlEncode($"{row.PlanNumber} {row.CustomerName} {row.Description}")">
+                                data-bk-search="@WebUtility.HtmlEncode($"{row.PlanNumber} {row.CustomerName} {row.Description}")"
+                                data-href="@Url.Action("Detail", new { id = row.Id })"
+                                tabindex="0"
+                                role="link"
+                                aria-label="Open debit @row.PlanNumber">
                                 <td class="font-monospace small fw-semibold bk-debits-col-number">
                                     <a asp-action="Detail" asp-route-id="@row.Id" class="text-decoration-none">@row.PlanNumber</a>
                                 </td>
@@ -177,6 +181,7 @@
     <script src="~/js/debit-entry.js" asp-append-version="true"></script>
     <script src="~/js/debit-list-filter.js" asp-append-version="true"></script>
     <script src="~/js/debit-delete.js" asp-append-version="true"></script>
+    <script src="~/js/debit-row-open.js" asp-append-version="true"></script>
     @if (Model.OpenNewModal)
     {
         <script>

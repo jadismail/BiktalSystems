@@ -60,17 +60,17 @@ public sealed class ModuleNavViewComponent : ViewComponent
                 new("Customer", "Customers", Children:
                 [
                     new("All customers", "Customers"),
-                    new("Debits", "Index", "Installments")
+                    new("Debits", "Index", "Debits")
                 ]),
                 new("Complaints", "Complaints"),
                 new("Loyalty Program", "Loyalty")
             ],
-            ["Installments"] =
+            ["Debits"] =
             [
                 new("Customer", "Customers", "Crm", Children:
                 [
                     new("All customers", "Customers", "Crm"),
-                    new("Debits", "Index", "Installments")
+                    new("Debits", "Index", "Debits")
                 ]),
                 new("Complaints", "Complaints", "Crm"),
                 new("Loyalty Program", "Loyalty", "Crm")
@@ -161,7 +161,7 @@ public sealed class ModuleNavViewComponent : ViewComponent
         var action = ViewContext.RouteData.Values["action"]?.ToString() ?? "Index";
         var isInventory = string.Equals(controller, "Inventory", StringComparison.OrdinalIgnoreCase);
         var isCrm = string.Equals(controller, "Crm", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(controller, "Installments", StringComparison.OrdinalIgnoreCase);
+            || string.Equals(controller, "Debits", StringComparison.OrdinalIgnoreCase);
         IReadOnlyList<ModuleNavLink> sub = [];
         if (isInventory)
         {
