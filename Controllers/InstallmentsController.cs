@@ -1,3 +1,4 @@
+using System.Globalization;
 using Biktal.Domain.Crm;
 using Biktal.Infrastructure.Finance;
 using Biktal.Infrastructure.Persistence;
@@ -22,104 +23,114 @@ public sealed class InstallmentsController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> Index(CancellationToken cancellationToken)
+    public async Task<IActionResult> Index(bool add, Guid? customerId, CancellationToken cancellationToken)
     {
-        ViewData["Title"] = "Debits";
-        ViewData["Module"] = "CRM";
-        ViewData["ModuleSubtitle"] = "Customer balances owed and payments received.";
-
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
-        var plans = await _db.CustomerInstallmentPlans.AsNoTracking()
-            .Include(p => p.CrmCustomer)
-            .Include(p => p.Schedule)
-            .OrderByDescending(p => p.CreatedAtUtc)
-            .ToListAsync(cancellationToken);
-
-        foreach (var plan in plans)
-            InstallmentPlanService.RefreshScheduleStatuses(plan, today);
-
-        var rows = plans.Select(p =>
-        {
-            var nextDue = p.Schedule
-                .Where(s => s.Status is not InstallmentScheduleItemStatus.Paid)
-                .OrderBy(s => s.DueDate)
-                .Select(s => (DateOnly?)s.DueDate)
-                .FirstOrDefault();
-
-            return new InstallmentPlanListRowViewModel
-            {
-                Id = p.Id,
-                PlanNumber = p.PlanNumber,
-                CustomerName = p.CrmCustomer.FullName,
-                Description = p.Description,
-                TotalAmount = p.TotalAmount,
-                BalanceDue = InstallmentPlanService.RoundMoney(p.TotalAmount - p.AmountPaid),
-                Status = p.Status,
-                NextDueDate = nextDue,
-                CreatedAtUtc = p.CreatedAtUtc
-            };
-        }).ToList();
-
-        var active = rows.Where(r => r.Status == InstallmentPlanStatus.Active).ToList();
-
-        return View(new InstallmentsIndexViewModel
-        {
-            TotalOutstanding = active.Sum(r => r.BalanceDue),
-            ActivePlanCount = active.Count,
-            OverdueInstallmentCount = plans
-                .SelectMany(p => p.Schedule)
-                .Count(s => s.Status == InstallmentScheduleItemStatus.Overdue),
-            Plans = rows
-        });
-    }
-
-    [HttpGet]
-    public async Task<IActionResult> New(Guid? customerId, CancellationToken cancellationToken)
-    {
-        ViewData["Title"] = "New debit";
-        ViewData["Module"] = "CRM";
-        ViewData["ModuleSubtitle"] = "Set total, down payment, and payment terms.";
-
         var form = new CreateInstallmentPlanFormModel();
         if (customerId is { } cid && cid != Guid.Empty)
             form.CrmCustomerId = cid;
 
-        return View(await BuildNewInstallmentPageAsync(form, cancellationToken));
+        var openModal = add || form.CrmCustomerId != Guid.Empty;
+        return View(await BuildIndexPageAsync(form, openModal, cancellationToken));
+    }
+
+    [HttpGet]
+    public IActionResult New(Guid? customerId)
+    {
+        return RedirectToAction(nameof(Index), new { add = true, customerId });
     }
 
     [HttpPost]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Create(
-        [Bind(Prefix = nameof(NewInstallmentPageViewModel.Form))] CreateInstallmentPlanFormModel model,
+        [Bind(Prefix = nameof(InstallmentsIndexViewModel.Form))] CreateInstallmentPlanFormModel model,
         CancellationToken cancellationToken)
     {
-        ViewData["Title"] = "New debit";
+        ViewData["Title"] = "Debits";
         ViewData["Module"] = "CRM";
-        ViewData["ModuleSubtitle"] = "Set total, down payment, and payment terms.";
+        ViewData["ModuleSubtitle"] = "Customer balances owed and payments received.";
+
+        var page = await BuildIndexPageAsync(model, openNewModal: true, cancellationToken);
+
+        var debitTotal = InstallmentPlanService.RoundMoney(model.TotalAmount);
+        var discount = InstallmentPlanService.RoundMoney(model.Discount);
+        var total = InstallmentPlanService.RoundMoney(debitTotal - discount);
 
         if (!ModelState.IsValid)
-            return View("New", await BuildNewInstallmentPageAsync(model, cancellationToken));
+            return View("Index", page);
+
+        var description = BuildDebitDescription(model.Notes);
+        var notes = BuildDebitNotes(model.Notes, discount);
 
         var result = await _installments.CreatePlanAsync(new CreateInstallmentPlanCommand
         {
             CrmCustomerId = model.CrmCustomerId,
-            Description = model.Description,
-            TotalAmount = model.TotalAmount,
-            DownPayment = model.DownPayment,
-            InstallmentCount = model.InstallmentCount,
-            FirstDueDate = model.FirstDueDate,
-            DownPaymentMethod = model.DownPaymentMethod,
-            Notes = model.Notes
+            Description = description,
+            TotalAmount = total,
+            DownPayment = 0m,
+            InstallmentCount = 1,
+            FirstDueDate = DateOnly.FromDateTime(DateTime.UtcNow),
+            DownPaymentMethod = "Cash",
+            Notes = notes
         }, cancellationToken);
 
         if (!result.Success)
         {
             ModelState.AddModelError(string.Empty, result.Error ?? "Could not create debit.");
-            return View("New", await BuildNewInstallmentPageAsync(model, cancellationToken));
+            return View("Index", await BuildIndexPageAsync(model, openNewModal: true, cancellationToken));
         }
 
         TempData["CrmMessage"] = $"Debit {result.PlanNumber} was created.";
         return RedirectToAction(nameof(Detail), new { id = result.PlanId });
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> CreateCustomer(
+        [FromForm] CreateCrmCustomerFormModel model,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(model.FullName))
+            return Json(new { ok = false, error = "Full name is required." });
+
+        if (!string.IsNullOrWhiteSpace(model.Email) &&
+            !new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(model.Email.Trim()))
+            return Json(new { ok = false, error = "Enter a valid email address." });
+
+        var customer = new CrmCustomer
+        {
+            FullName = model.FullName.Trim(),
+            Phone = string.IsNullOrWhiteSpace(model.Phone) ? null : model.Phone.Trim(),
+            Email = string.IsNullOrWhiteSpace(model.Email) ? null : model.Email.Trim(),
+            Company = null,
+            Notes = null,
+            LoyaltyPoints = 0,
+            MarketingOptIn = false,
+            IsActive = true,
+            CreatedAtUtc = DateTimeOffset.UtcNow
+        };
+
+        _db.CrmCustomers.Add(customer);
+        await _db.SaveChangesAsync(cancellationToken);
+
+        var option = new DebitCustomerOptionViewModel
+        {
+            Id = customer.Id,
+            Name = customer.FullName,
+            Phone = customer.Phone,
+            Email = customer.Email
+        };
+        return Json(new
+        {
+            ok = true,
+            customer = new
+            {
+                id = option.Id,
+                name = option.Name,
+                phone = option.Phone,
+                email = option.Email,
+                label = option.Label
+            }
+        });
     }
 
     [HttpGet]
@@ -203,24 +214,100 @@ public sealed class InstallmentsController : Controller
         return RedirectToAction(nameof(Detail), new { id = model.PlanId });
     }
 
-    private async Task<NewInstallmentPageViewModel> BuildNewInstallmentPageAsync(
+    private async Task<InstallmentsIndexViewModel> BuildIndexPageAsync(
         CreateInstallmentPlanFormModel form,
+        bool openNewModal,
         CancellationToken cancellationToken)
     {
-        var customers = await _db.CrmCustomers.AsNoTracking()
-            .Where(c => c.IsActive)
-            .OrderBy(c => c.FullName)
-            .Select(c => new CrmCustomerOptionViewModel
-            {
-                Id = c.Id,
-                Label = c.FullName + (c.Phone != null ? $" · {c.Phone}" : "")
-            })
+        ViewData["Title"] = "Debits";
+        ViewData["Module"] = "CRM";
+        ViewData["ModuleSubtitle"] = "Customer balances owed and payments received.";
+
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var plans = await _db.CustomerInstallmentPlans.AsNoTracking()
+            .Include(p => p.CrmCustomer)
+            .Include(p => p.Schedule)
+            .OrderByDescending(p => p.CreatedAtUtc)
             .ToListAsync(cancellationToken);
 
-        return new NewInstallmentPageViewModel
+        foreach (var plan in plans)
+            InstallmentPlanService.RefreshScheduleStatuses(plan, today);
+
+        var rows = plans.Select(p =>
         {
+            var nextDue = p.Schedule
+                .Where(s => s.Status is not InstallmentScheduleItemStatus.Paid)
+                .OrderBy(s => s.DueDate)
+                .Select(s => (DateOnly?)s.DueDate)
+                .FirstOrDefault();
+
+            return new InstallmentPlanListRowViewModel
+            {
+                Id = p.Id,
+                PlanNumber = p.PlanNumber,
+                CustomerName = p.CrmCustomer.FullName,
+                Description = p.Description,
+                TotalAmount = p.TotalAmount,
+                BalanceDue = InstallmentPlanService.RoundMoney(p.TotalAmount - p.AmountPaid),
+                Status = p.Status,
+                NextDueDate = nextDue,
+                CreatedAtUtc = p.CreatedAtUtc
+            };
+        }).ToList();
+
+        var active = rows.Where(r => r.Status == InstallmentPlanStatus.Active).ToList();
+        var customers = await LoadDebitCustomersAsync(cancellationToken);
+
+        return new InstallmentsIndexViewModel
+        {
+            TotalOutstanding = active.Sum(r => r.BalanceDue),
+            ActivePlanCount = active.Count,
+            OverdueInstallmentCount = plans
+                .SelectMany(p => p.Schedule)
+                .Count(s => s.Status == InstallmentScheduleItemStatus.Overdue),
+            Plans = rows,
             Customers = customers,
-            Form = form
+            Form = form,
+            OpenNewModal = openNewModal
         };
+    }
+
+    private async Task<IReadOnlyList<DebitCustomerOptionViewModel>> LoadDebitCustomersAsync(
+        CancellationToken cancellationToken)
+    {
+        return await _db.CrmCustomers.AsNoTracking()
+            .Where(c => c.IsActive)
+            .OrderBy(c => c.FullName)
+            .Select(c => new DebitCustomerOptionViewModel
+            {
+                Id = c.Id,
+                Name = c.FullName,
+                Phone = c.Phone,
+                Email = c.Email
+            })
+            .ToListAsync(cancellationToken);
+    }
+
+    private static string BuildDebitDescription(string? notes)
+    {
+        var text = string.IsNullOrWhiteSpace(notes) ? "Customer debit" : notes.Trim();
+        if (text.Length <= 512)
+            return text;
+        return text[..509] + "...";
+    }
+
+    private static string? BuildDebitNotes(string? notes, decimal discount)
+    {
+        var parts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(notes))
+            parts.Add(notes.Trim());
+        if (discount > 0m)
+            parts.Add($"Discount: {discount.ToString("C", CultureInfo.GetCultureInfo("en-US"))}");
+
+        if (parts.Count == 0)
+            return null;
+
+        var text = string.Join(" · ", parts);
+        return text.Length <= 2000 ? text : text[..2000];
     }
 }

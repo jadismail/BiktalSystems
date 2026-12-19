@@ -6483,6 +6483,28 @@ body.bk-page-inventory .bk-main {
   color: var(--bk-accent-2);
 }
 
+.bk-debit-new .bk-combo-dd {
+  z-index: 1080;
+}
+
+#bk-new-debit-modal .bk-combo-dd.is-fixed {
+  position: fixed;
+  right: auto;
+  z-index: 2000;
+}
+
+.bk-debit-customer-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.bk-debit-customer-row .btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+
 .bk-mov-table thead th {
   font-size: 0.72rem;
   text-transform: uppercase;

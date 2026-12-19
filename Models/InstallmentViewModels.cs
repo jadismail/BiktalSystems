@@ -55,6 +55,13 @@ public sealed class InstallmentsIndexViewModel
 
     public IReadOnlyList<InstallmentPlanListRowViewModel> Plans { get; init; } =
         Array.Empty<InstallmentPlanListRowViewModel>();
+
+    public IReadOnlyList<DebitCustomerOptionViewModel> Customers { get; init; } =
+        Array.Empty<DebitCustomerOptionViewModel>();
+
+    public CreateInstallmentPlanFormModel Form { get; init; } = new();
+
+    public bool OpenNewModal { get; init; }
 }
 
 public sealed class InstallmentPlanListRowViewModel
@@ -78,12 +85,18 @@ public sealed class InstallmentPlanListRowViewModel
     public DateTimeOffset CreatedAtUtc { get; init; }
 }
 
-public sealed class NewInstallmentPageViewModel
+public sealed class DebitCustomerOptionViewModel
 {
-    public IReadOnlyList<CrmCustomerOptionViewModel> Customers { get; init; } =
-        Array.Empty<CrmCustomerOptionViewModel>();
+    public Guid Id { get; init; }
 
-    public CreateInstallmentPlanFormModel Form { get; init; } = new();
+    public string Name { get; init; } = string.Empty;
+
+    public string? Phone { get; init; }
+
+    public string? Email { get; init; }
+
+    public string Label =>
+        string.IsNullOrWhiteSpace(Phone) ? Name : $"{Name} · {Phone}";
 }
 
 public sealed class CreateInstallmentPlanFormModel : IValidatableObject
@@ -94,27 +107,11 @@ public sealed class CreateInstallmentPlanFormModel : IValidatableObject
     [Display(Name = "Customer")]
     public Guid CrmCustomerId { get; set; }
 
-    [Required]
-    [StringLength(512, MinimumLength = 1)]
-    [Display(Name = "Description")]
-    public string Description { get; set; } = string.Empty;
-
-    [Display(Name = "Total amount (USD)")]
+    [Display(Name = "Debit total (USD)")]
     public decimal TotalAmount { get; set; }
 
-    [Display(Name = "Down payment (USD)")]
-    public decimal DownPayment { get; set; }
-
-    [Display(Name = "Number of payments")]
-    [Range(1, 60)]
-    public int InstallmentCount { get; set; } = 3;
-
-    [Required]
-    [Display(Name = "First payment due")]
-    public DateOnly FirstDueDate { get; set; } = DateOnly.FromDateTime(DateTime.UtcNow).AddMonths(1);
-
-    [Display(Name = "Down payment method")]
-    public string DownPaymentMethod { get; set; } = "Cash";
+    [Display(Name = "Discount (USD)")]
+    public decimal Discount { get; set; }
 
     [StringLength(2000)]
     [Display(Name = "Notes")]
@@ -122,14 +119,19 @@ public sealed class CreateInstallmentPlanFormModel : IValidatableObject
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
+        if (CrmCustomerId == Guid.Empty)
+            yield return new ValidationResult("Choose a customer.", new[] { nameof(CrmCustomerId) });
+
         if (TotalAmount <= 0m || TotalAmount > MaxMoney)
-            yield return new ValidationResult($"Total must be between 0.01 and {MaxMoney:N2}.", new[] { nameof(TotalAmount) });
+            yield return new ValidationResult($"Debit total must be between 0.01 and {MaxMoney:N2}.", new[] { nameof(TotalAmount) });
 
-        if (DownPayment < 0m || DownPayment >= TotalAmount)
-            yield return new ValidationResult("Down payment must be less than the total.", new[] { nameof(DownPayment) });
+        if (Discount < 0m || Discount > MaxMoney)
+            yield return new ValidationResult($"Discount must be between 0.00 and {MaxMoney:N2}.", new[] { nameof(Discount) });
 
-        if (DownPayment > 0m && string.IsNullOrWhiteSpace(DownPaymentMethod))
-            yield return new ValidationResult("Select a method for the down payment.", new[] { nameof(DownPaymentMethod) });
+        if (Discount > TotalAmount)
+            yield return new ValidationResult("Discount cannot exceed the debit total.", new[] { nameof(Discount) });
+        else if (TotalAmount > 0m && TotalAmount - Discount <= 0m)
+            yield return new ValidationResult("Debit total must be greater than zero after discount.", new[] { nameof(Discount) });
     }
 }
 

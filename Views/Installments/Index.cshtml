@@ -50,7 +50,9 @@
     </section>
 
     <div class="bk-crm-toolbar mb-3">
-        <a asp-action="New" class="btn btn-primary fw-semibold"><i class="bi bi-plus-lg me-1"></i>New debit</a>
+        <button type="button" class="btn btn-primary fw-semibold" data-bs-toggle="modal" data-bs-target="#bk-new-debit-modal" id="bk-open-new-debit">
+            <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>New debit
+        </button>
         <a asp-controller="Crm" asp-action="Customers" class="btn btn-outline-secondary btn-sm fw-semibold">Customers</a>
     </div>
 
@@ -61,7 +63,7 @@
                     <tr>
                         <th scope="col">Debit</th>
                         <th scope="col">Customer</th>
-                        <th scope="col">Description</th>
+                        <th scope="col">Items</th>
                         <th class="text-end" scope="col">Total</th>
                         <th class="text-end" scope="col">Balance</th>
                         <th scope="col">Opened</th>
@@ -73,7 +75,7 @@
                     {
                         <tr>
                             <td colspan="7">
-                                <div class="bk-empty">No debits yet — create one for a customer on account.</div>
+                                <div class="bk-empty">No debits yet — click <strong>New debit</strong> to open the form and create one.</div>
                             </td>
                         </tr>
                     }
@@ -103,3 +105,21 @@
         </div>
     </div>
 </div>
+
+<partial name="_NewDebitModal" />
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+    <script src="~/js/debit-entry.js" asp-append-version="true"></script>
+    @if (Model.OpenNewModal)
+    {
+        <script>
+            document.addEventListener('DOMContentLoaded', function () {
+                var el = document.getElementById('bk-new-debit-modal');
+                if (el && window.bootstrap && bootstrap.Modal) {
+                    bootstrap.Modal.getOrCreateInstance(el).show();
+                }
+            });
+        </script>
+    }
+}

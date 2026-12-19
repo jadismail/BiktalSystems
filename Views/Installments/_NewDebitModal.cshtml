@@ -1,0 +1,120 @@
+@model InstallmentsIndexViewModel
+@using System.Text.Json
+@{
+    var jsonOptions = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+    var customerJson = JsonSerializer.Serialize(
+        Model.Customers.Select(c => new { id = c.Id, name = c.Name, phone = c.Phone, email = c.Email, label = c.Label }),
+        jsonOptions);
+    var selectedCustomer = Model.Form.CrmCustomerId != Guid.Empty
+        ? Model.Customers.FirstOrDefault(c => c.Id == Model.Form.CrmCustomerId)
+        : null;
+}
+<div class="modal fade bk-debit-new" id="bk-new-debit-modal" tabindex="-1" aria-labelledby="bk-new-debit-modal-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg">
+            <div class="modal-header border-0 pb-0">
+                <h2 class="modal-title h5 fw-bold" id="bk-new-debit-modal-title">New debit</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body pt-2">
+                <form asp-action="Create" method="post" id="bk-new-debit-form" novalidate>
+                    @Html.AntiForgeryToken()
+                    @if (ViewData.ModelState.ErrorCount > 0)
+                    {
+                        <div asp-validation-summary="All" class="alert alert-danger py-2 small mb-3" role="alert"></div>
+                    }
+                    <div class="row g-3">
+                        <div class="col-12">
+                            <label class="form-label small fw-bold" for="bk-debit-customer-search">Customer</label>
+                            <div class="bk-debit-customer-row">
+                                <div class="bk-combo flex-grow-1" id="bk-debit-customer-combo">
+                                    <input type="hidden" asp-for="Form.CrmCustomerId" id="bk-debit-customer-id" />
+                                    <div class="bk-combo-field">
+                                        <i class="bi bi-search bk-combo-icon" aria-hidden="true"></i>
+                                        <input type="text"
+                                               id="bk-debit-customer-search"
+                                               class="form-control bk-combo-input"
+                                               autocomplete="off"
+                                               placeholder="Type to search customers…"
+                                               value="@(selectedCustomer?.Label ?? "")"
+                                               aria-autocomplete="list"
+                                               aria-controls="bk-debit-customer-dd"
+                                               aria-expanded="false" />
+                                    </div>
+                                    <div class="bk-combo-dd d-none" id="bk-debit-customer-dd" role="listbox"></div>
+                                </div>
+                                <button type="button" class="btn btn-outline-primary fw-semibold" id="bk-debit-add-customer" title="Add customer">
+                                    <i class="bi bi-person-plus" aria-hidden="true"></i>
+                                    <span class="d-none d-sm-inline ms-1">Add customer</span>
+                                </button>
+                            </div>
+                            <p class="form-text small mb-0 mt-1">Type a name, phone, or email, then pick the customer. If they are not registered, add them here.</p>
+                            <span asp-validation-for="Form.CrmCustomerId" class="text-danger small"></span>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label asp-for="Form.TotalAmount" class="form-label small fw-bold"></label>
+                            <div class="input-group">
+                                <span class="input-group-text">$</span>
+                                <input asp-for="Form.TotalAmount" class="form-control" inputmode="decimal" step="0.01" min="0.01" id="bk-debit-total" value="@(Model.Form.TotalAmount > 0m ? Model.Form.TotalAmount.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) : "")" />
+                            </div>
+                            <span asp-validation-for="Form.TotalAmount" class="text-danger small"></span>
+                        </div>
+                        <div class="col-md-6">
+                            <label asp-for="Form.Discount" class="form-label small fw-bold"></label>
+                            <div class="input-group">
+                                <span class="input-group-text">$</span>
+                                <input asp-for="Form.Discount" class="form-control" inputmode="decimal" step="0.01" min="0" id="bk-debit-discount" value="@(Model.Form.Discount > 0m ? Model.Form.Discount.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) : "")" />
+                            </div>
+                            <span asp-validation-for="Form.Discount" class="text-danger small"></span>
+                        </div>
+                        <div class="col-12">
+                            <label asp-for="Form.Notes" class="form-label small fw-bold"></label>
+                            <textarea asp-for="Form.Notes" class="form-control" rows="2"></textarea>
+                        </div>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer border-0 pt-0">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" form="bk-new-debit-form" class="btn btn-primary fw-semibold" id="bk-debit-submit">Create debit</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="bk-debit-add-customer-modal" tabindex="-1" aria-labelledby="bk-debit-add-customer-modal-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg">
+            <div class="modal-header border-0 pb-0">
+                <h2 class="modal-title h5 fw-bold" id="bk-debit-add-customer-modal-title">Add customer</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body pt-2">
+                <form id="bk-debit-add-customer-form" novalidate>
+                    <div class="alert alert-danger py-2 small mb-3 d-none" id="bk-debit-add-customer-error" role="alert"></div>
+                    <div class="row g-3">
+                        <div class="col-12">
+                            <label class="form-label small fw-bold" for="bk-debit-new-cust-name">Full name</label>
+                            <input type="text" class="form-control" id="bk-debit-new-cust-name" autocomplete="name" required />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold" for="bk-debit-new-cust-phone">Phone</label>
+                            <input type="tel" class="form-control" id="bk-debit-new-cust-phone" autocomplete="tel" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold" for="bk-debit-new-cust-email">Email</label>
+                            <input type="email" class="form-control" id="bk-debit-new-cust-email" autocomplete="email" />
+                        </div>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer border-0 pt-0">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" form="bk-debit-add-customer-form" class="btn btn-primary fw-semibold" id="bk-debit-add-customer-save">Save customer</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script type="application/json" id="bk-debit-customers-json">@Html.Raw(customerJson)</script>

@@ -57,9 +57,16 @@
                 <span class="mx-1">·</span>
                 <span>Opened @Model.StartDate.ToString("MMM d, yyyy", money)</span>
             </p>
-            @if (!string.IsNullOrWhiteSpace(Model.Notes))
+            @{
+                var visibleNotes = System.Text.RegularExpressions.Regex.Replace(
+                    Model.Notes ?? "",
+                    @"\s*·?\s*\[debit-lines:[^\]]+\]",
+                    "",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase).Trim();
+            }
+            @if (!string.IsNullOrWhiteSpace(visibleNotes))
             {
-                <p class="small mt-3 mb-0"><span class="fw-bold">Notes:</span> @Model.Notes</p>
+                <p class="small mt-3 mb-0"><span class="fw-bold">Notes:</span> @visibleNotes</p>
             }
             @if (!string.IsNullOrWhiteSpace(Model.OpeningJournalReference))
             {
@@ -75,10 +82,6 @@
         <div class="bk-crm-debit-stat">
             <div class="bk-crm-debit-stat-label">Debit total</div>
             <div class="bk-crm-debit-stat-value">@Model.TotalAmount.ToString("C", money)</div>
-        </div>
-        <div class="bk-crm-debit-stat">
-            <div class="bk-crm-debit-stat-label">Down payment</div>
-            <div class="bk-crm-debit-stat-value">@Model.DownPayment.ToString("C", money)</div>
         </div>
         <div class="bk-crm-debit-stat">
             <div class="bk-crm-debit-stat-label">Amount paid</div>
