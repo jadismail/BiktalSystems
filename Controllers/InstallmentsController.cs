@@ -214,6 +214,34 @@ public sealed class InstallmentsController : Controller
         return RedirectToAction(nameof(Detail), new { id = model.PlanId });
     }
 
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken)
+    {
+        var plan = await _db.CustomerInstallmentPlans
+            .Include(p => p.Schedule)
+            .Include(p => p.Payments)
+            .FirstOrDefaultAsync(p => p.Id == id, cancellationToken);
+
+        if (plan is null)
+            return RedirectToAction(nameof(Index));
+
+        var number = plan.PlanNumber;
+        try
+        {
+            _db.CustomerInstallmentPlans.Remove(plan);
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            TempData["CrmError"] = $"Debit {number} could not be deleted.";
+            return RedirectToAction(nameof(Index));
+        }
+
+        TempData["CrmMessage"] = $"Debit {number} was deleted.";
+        return RedirectToAction(nameof(Index));
+    }
+
     private async Task<InstallmentsIndexViewModel> BuildIndexPageAsync(
         CreateInstallmentPlanFormModel form,
         bool openNewModal,

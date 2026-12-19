@@ -6637,6 +6637,40 @@ body.bk-page-inventory .bk-main {
   width: 5.75rem;
 }
 
+.bk-debits-table {
+  table-layout: auto;
+  width: 100%;
+  min-width: 46rem;
+}
+
+.bk-debits-col-number,
+.bk-debits-col-total,
+.bk-debits-col-balance,
+.bk-debits-col-opened,
+.bk-debits-col-status,
+.bk-debits-col-actions {
+  white-space: nowrap;
+}
+
+.bk-debits-col-customer {
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bk-debits-col-actions {
+  width: 5.75rem;
+  position: sticky;
+  right: 0;
+  background: var(--bk-surface, #fff);
+  box-shadow: -8px 0 10px -10px rgba(0, 0, 0, 0.35);
+}
+
+.bk-debits-table thead .bk-debits-col-actions {
+  background: var(--bk-surface-2, var(--bk-surface, #fff));
+}
+
 .bk-products-col-category .badge,
 .bk-products-col-brand .badge {
   max-width: 100%;

@@ -1,10 +1,14 @@
 @model InstallmentsIndexViewModel
 @using System.Globalization
+@using System.Net
 @{
     ViewData["Title"] = "Debits";
     ViewData["Module"] = "CRM";
+    ViewData["ModuleSubtitle"] = "Customer balances owed and payments received.";
     var money = CultureInfo.GetCultureInfo("en-US");
     var n = CultureInfo.InvariantCulture;
+    var openDebitCount = Model.Plans.Count(p => p.Status != InstallmentPlanStatus.PaidOff);
+    var settledDebitCount = Model.Plans.Count(p => p.Status == InstallmentPlanStatus.PaidOff);
 }
 <div class="container pb-5 pt-3 bk-crm">
     @await Component.InvokeAsync("ModuleNav")
@@ -25,49 +29,79 @@
         </div>
     }
 
-    <section class="bk-crm-kpis mb-4" aria-label="Debits snapshot">
-        <article class="bk-crm-kpi">
-            <div class="bk-crm-kpi-icon" aria-hidden="true"><i class="bi bi-wallet2"></i></div>
-            <div>
-                <div class="bk-crm-kpi-label">Outstanding balance</div>
-                <div class="bk-crm-kpi-value">@Model.TotalOutstanding.ToString("C0", money)</div>
+    <div class="bk-inv-toolbar bk-products-toolbar bk-card p-3 p-md-4 mb-4 d-flex flex-wrap align-items-center justify-content-between gap-3">
+        <div class="flex-grow-1 min-w-0">
+            <div class="d-flex flex-wrap align-items-center gap-2 gap-md-3">
+                <p class="small text-muted mb-0 fw-semibold">
+                    <span id="bk-debit-count-meta"
+                          data-open="@openDebitCount"
+                          data-settled="@settledDebitCount">
+                        <strong>@openDebitCount</strong> @(openDebitCount == 1 ? "debit" : "debits")
+                    </span>
+                </p>
+                @if (Model.Plans.Count > 0)
+                {
+                    <div class="bk-products-stat" role="status" title="Outstanding balance on open debits.">
+                        <i class="bi bi-wallet2 bk-products-stat-icon" aria-hidden="true"></i>
+                        <div class="bk-products-stat-body">
+                            <span class="bk-products-stat-label">Outstanding</span>
+                            <span class="bk-products-stat-value font-monospace">@Model.TotalOutstanding.ToString("C0", money)</span>
+                        </div>
+                    </div>
+                    <div class="bk-products-stat" role="status" title="Debits already settled.">
+                        <i class="bi bi-check2-circle bk-products-stat-icon" aria-hidden="true"></i>
+                        <div class="bk-products-stat-body">
+                            <span class="bk-products-stat-label">Settled</span>
+                            <span class="bk-products-stat-value font-monospace">@settledDebitCount.ToString("N0", n)</span>
+                        </div>
+                    </div>
+                }
             </div>
-        </article>
-        <article class="bk-crm-kpi">
-            <div class="bk-crm-kpi-icon" aria-hidden="true"><i class="bi bi-receipt"></i></div>
-            <div>
-                <div class="bk-crm-kpi-label">Open debits</div>
-                <div class="bk-crm-kpi-value">@Model.ActivePlanCount.ToString("N0", n)</div>
-            </div>
-        </article>
-        <article class="bk-crm-kpi">
-            <div class="bk-crm-kpi-icon" aria-hidden="true"><i class="bi bi-exclamation-circle"></i></div>
-            <div>
-                <div class="bk-crm-kpi-label">Overdue debits</div>
-                <div class="bk-crm-kpi-value">@Model.OverdueInstallmentCount.ToString("N0", n)</div>
-            </div>
-        </article>
-    </section>
-
-    <div class="bk-crm-toolbar mb-3">
-        <button type="button" class="btn btn-primary fw-semibold" data-bs-toggle="modal" data-bs-target="#bk-new-debit-modal" id="bk-open-new-debit">
+        </div>
+        <button type="button" class="btn btn-primary fw-semibold px-4" data-bs-toggle="modal" data-bs-target="#bk-new-debit-modal" id="bk-open-new-debit">
             <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>New debit
         </button>
-        <a asp-controller="Crm" asp-action="Customers" class="btn btn-outline-secondary btn-sm fw-semibold">Customers</a>
     </div>
 
-    <div class="bk-table-wrap bk-crm-table">
+    @if (Model.Plans.Count > 0)
+    {
+        <div class="bk-products-search bk-card p-3 p-md-3 mb-3">
+            <div class="bk-products-search-form d-flex flex-column flex-sm-row gap-2 align-items-stretch align-items-sm-center" role="search" aria-label="Filter debits">
+                <label for="bk-debit-filter" class="visually-hidden">Filter by customer or debit</label>
+                <div class="input-group flex-grow-1">
+                    <span class="input-group-text bg-transparent border-end-0" aria-hidden="true"><i class="bi bi-search"></i></span>
+                    <input type="search"
+                           id="bk-debit-filter"
+                           class="form-control border-start-0 ps-0"
+                           autocomplete="off"
+                           placeholder="Filter by customer or debit…"
+                           maxlength="200" />
+                    <button type="button" class="btn btn-outline-secondary fw-semibold px-3 d-none" id="bk-debit-filter-clear" aria-label="Clear debit filter">Clear</button>
+                </div>
+                <button type="button"
+                        class="bk-used-sold-toggle"
+                        id="bk-debit-settled-toggle"
+                        aria-pressed="false"
+                        title="Show settled debits">
+                    <i class="bi bi-check2-circle" aria-hidden="true"></i>
+                    <span>Settled</span>
+                </button>
+            </div>
+        </div>
+    }
+
+    <div class="bk-table-wrap bk-products-table-wrap bk-debits-table-wrap">
         <div class="table-responsive">
-            <table class="table table-hover align-middle mb-0">
+            <table class="table table-hover align-middle mb-0 bk-products-table bk-debits-table">
                 <thead class="table-light">
                     <tr>
-                        <th scope="col">Debit</th>
-                        <th scope="col">Customer</th>
-                        <th scope="col">Items</th>
-                        <th class="text-end" scope="col">Total</th>
-                        <th class="text-end" scope="col">Balance</th>
-                        <th scope="col">Opened</th>
-                        <th scope="col">Status</th>
+                        <th class="bk-debits-col-number" scope="col">Debit</th>
+                        <th class="bk-debits-col-customer" scope="col">Customer</th>
+                        <th class="text-end bk-debits-col-total" scope="col">Total</th>
+                        <th class="text-end bk-debits-col-balance" scope="col">Balance</th>
+                        <th class="bk-debits-col-opened" scope="col">Opened</th>
+                        <th class="bk-debits-col-status" scope="col">Status</th>
+                        <th class="text-end bk-debits-col-actions" scope="col">Actions</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -75,7 +109,11 @@
                     {
                         <tr>
                             <td colspan="7">
-                                <div class="bk-empty">No debits yet — click <strong>New debit</strong> to open the form and create one.</div>
+                                <div class="bk-empty py-5">
+                                    <i class="bi bi-wallet2 d-block fs-1 mb-2 opacity-50" aria-hidden="true"></i>
+                                    <p class="fw-semibold mb-1">No debits yet</p>
+                                    <p class="small text-muted mb-0">Click <strong>New debit</strong> to open the form and create one.</p>
+                                </div>
                             </td>
                         </tr>
                     }
@@ -83,22 +121,48 @@
                     {
                         foreach (var row in Model.Plans)
                         {
-                            <tr>
-                                <td class="font-monospace small fw-semibold">
+                            var settled = row.Status == InstallmentPlanStatus.PaidOff;
+                            <tr class="bk-debit-row @(settled ? "d-none" : null)"
+                                data-bk-settled="@(settled ? "1" : "0")"
+                                data-bk-search="@WebUtility.HtmlEncode($"{row.PlanNumber} {row.CustomerName} {row.Description}")">
+                                <td class="font-monospace small fw-semibold bk-debits-col-number">
                                     <a asp-action="Detail" asp-route-id="@row.Id" class="text-decoration-none">@row.PlanNumber</a>
                                 </td>
-                                <td class="fw-semibold">@row.CustomerName</td>
-                                <td class="small text-muted">@row.Description</td>
-                                <td class="text-end font-monospace">@row.TotalAmount.ToString("C", money)</td>
-                                <td class="text-end font-monospace fw-semibold">@row.BalanceDue.ToString("C", money)</td>
-                                <td class="small">@row.CreatedAtUtc.ToLocalTime().ToString("MMM d, yyyy", money)</td>
-                                <td>
+                                <td class="fw-semibold bk-debits-col-customer">@row.CustomerName</td>
+                                <td class="text-end font-monospace small bk-debits-col-total">@row.TotalAmount.ToString("C", money)</td>
+                                <td class="text-end font-monospace small fw-semibold bk-debits-col-balance">@row.BalanceDue.ToString("C", money)</td>
+                                <td class="small bk-debits-col-opened">@row.CreatedAtUtc.ToLocalTime().ToString("MMM d, yyyy", money)</td>
+                                <td class="bk-debits-col-status">
                                     <span class="badge @InstallmentPlanStatusLabels.BadgeClass(row.Status)">
                                         @InstallmentPlanStatusLabels.Title(row.Status)
                                     </span>
                                 </td>
+                                <td class="text-end bk-debits-col-actions">
+                                    <div class="d-inline-flex gap-1 justify-content-end">
+                                        <a asp-action="Detail" asp-route-id="@row.Id" class="btn btn-sm btn-outline-primary" title="Open @row.PlanNumber">
+                                            <i class="bi bi-pencil" aria-hidden="true"></i>
+                                            <span class="visually-hidden">Open</span>
+                                        </a>
+                                        <form asp-action="Delete" method="post" class="d-inline" data-bk-debit-delete data-debit-number="@row.PlanNumber">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="id" value="@row.Id" />
+                                            <button type="submit" class="btn btn-sm btn-outline-danger" title="Delete @row.PlanNumber">
+                                                <i class="bi bi-trash" aria-hidden="true"></i>
+                                                <span class="visually-hidden">Delete</span>
+                                            </button>
+                                        </form>
+                                    </div>
+                                </td>
                             </tr>
                         }
+                        <tr id="bk-debit-filter-empty" class="@(openDebitCount == 0 ? null : "d-none")">
+                            <td colspan="7">
+                                <div class="bk-empty py-4">
+                                    <p class="fw-semibold mb-1">No open debits</p>
+                                    <p class="small text-muted mb-0">Settled debits stay hidden until you click Settled.</p>
+                                </div>
+                            </td>
+                        </tr>
                     }
                 </tbody>
             </table>
@@ -111,6 +175,8 @@
 @section Scripts {
     <partial name="_ValidationScriptsPartial" />
     <script src="~/js/debit-entry.js" asp-append-version="true"></script>
+    <script src="~/js/debit-list-filter.js" asp-append-version="true"></script>
+    <script src="~/js/debit-delete.js" asp-append-version="true"></script>
     @if (Model.OpenNewModal)
     {
         <script>
