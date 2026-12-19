@@ -51,7 +51,6 @@ public sealed class ModuleNavViewComponent : ViewComponent
             ],
             ["Repairs"] =
             [
-                new("Overview", "Index"),
                 new("Tickets", "Tickets"),
                 new("New check-in", "New")
             ],
@@ -162,6 +161,7 @@ public sealed class ModuleNavViewComponent : ViewComponent
         var isInventory = string.Equals(controller, "Inventory", StringComparison.OrdinalIgnoreCase);
         var isCrm = string.Equals(controller, "Crm", StringComparison.OrdinalIgnoreCase)
             || string.Equals(controller, "Debits", StringComparison.OrdinalIgnoreCase);
+        var isRepairs = string.Equals(controller, "Repairs", StringComparison.OrdinalIgnoreCase);
         IReadOnlyList<ModuleNavLink> sub = [];
         if (isInventory)
         {
@@ -184,8 +184,8 @@ public sealed class ModuleNavViewComponent : ViewComponent
             ActiveAction = action,
             Links = visible,
             ShowInventoryExcel = isInventory,
-            UseModuleBar = isInventory || isCrm,
-            NavTitle = isInventory ? "Inventory" : isCrm ? "CRM" : string.Empty,
+            UseModuleBar = isInventory || isCrm || isRepairs,
+            NavTitle = isInventory ? "Inventory" : isCrm ? "CRM" : isRepairs ? "Repairs" : string.Empty,
             SubLinks = sub
         };
 

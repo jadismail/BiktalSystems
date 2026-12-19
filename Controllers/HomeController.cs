@@ -24,7 +24,7 @@ public class HomeController : Controller
         if (User.CanAccessSales())
             return RedirectToAction(nameof(PosController.Index), "Pos");
         if (User.CanAccessFloor())
-            return RedirectToAction(nameof(RepairsController.Index), "Repairs");
+            return RedirectToAction(nameof(RepairsController.Tickets), "Repairs");
         if (User.CanAccessFinance())
             return RedirectToAction(nameof(FinanceController.Expenses), "Finance");
 

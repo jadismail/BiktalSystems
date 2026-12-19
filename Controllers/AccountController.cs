@@ -197,7 +197,7 @@ public sealed class AccountController : Controller
         if (canSales)
             return ("Pos", nameof(PosController.Index));
         if (canFloor)
-            return ("Repairs", nameof(RepairsController.Index));
+            return ("Repairs", nameof(RepairsController.Tickets));
         if (canFinance)
             return ("Finance", nameof(FinanceController.Expenses));
 

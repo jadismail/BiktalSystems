@@ -4,7 +4,8 @@
     var controller = ViewContext.RouteData.Values["controller"]?.ToString();
     var hideModuleBadge = string.Equals(controller, "Inventory", StringComparison.OrdinalIgnoreCase)
         || string.Equals(controller, "Crm", StringComparison.OrdinalIgnoreCase)
-        || string.Equals(controller, "Debits", StringComparison.OrdinalIgnoreCase);
+        || string.Equals(controller, "Debits", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(controller, "Repairs", StringComparison.OrdinalIgnoreCase);
 }
 <div class="bk-module-head mb-4">
     @if (!hideModuleBadge && !string.IsNullOrWhiteSpace(module))

@@ -1,11 +1,11 @@
 using System.Globalization;
 using System.Security.Cryptography;
-using Biktal.Domain.Inventory;
 using Biktal.Domain.Repairs;
 using Biktal.Infrastructure.Finance;
 using Biktal.Infrastructure.Persistence;
 using Biktal.WebMVC.Models;
 using Biktal.WebMVC.Security;
+using Biktal.WebMVC.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -17,47 +17,27 @@ public sealed class RepairsController : Controller
 {
     private const decimal MaxRepairEstimate = 999_999.99m;
 
-    private static readonly RepairTicketStatus[] BoardStatuses =
-    [
-        RepairTicketStatus.Intake,
-        RepairTicketStatus.Inspection,
-        RepairTicketStatus.WaitingParts,
-        RepairTicketStatus.InRepair,
-        RepairTicketStatus.ReadyForPickup
-    ];
-
     private readonly ApplicationDbContext _db;
     private readonly RepairDeliveryPostingService _repairDelivery;
+    private readonly CancelledRepairCleanupService _cancelledCleanup;
 
-    public RepairsController(ApplicationDbContext db, RepairDeliveryPostingService repairDelivery)
+    public RepairsController(
+        ApplicationDbContext db,
+        RepairDeliveryPostingService repairDelivery,
+        CancelledRepairCleanupService cancelledCleanup)
     {
         _db = db;
         _repairDelivery = repairDelivery;
+        _cancelledCleanup = cancelledCleanup;
     }
 
     [HttpGet]
-    public async Task<IActionResult> Index(CancellationToken cancellationToken)
-    {
-        var openRepairs = await _db.RepairTickets.AsNoTracking()
-            .CountAsync(t => t.Status != RepairTicketStatus.Delivered && t.Status != RepairTicketStatus.Cancelled, cancellationToken);
-
-        var delivered = await _db.RepairTickets.AsNoTracking()
-            .CountAsync(t => t.Status == RepairTicketStatus.Delivered, cancellationToken);
-
-        var openPos = await _db.PurchaseOrders.AsNoTracking()
-            .CountAsync(po => po.Status == PurchaseOrderStatus.Open, cancellationToken);
-
-        return View(new RepairsIndexViewModel
-        {
-            OpenRepairsCount = openRepairs,
-            DeliveredTicketsCount = delivered,
-            OpenPurchaseOrdersCount = openPos
-        });
-    }
+    public IActionResult Index() => RedirectToAction(nameof(Tickets));
 
     [HttpGet]
     public async Task<IActionResult> Tickets(CancellationToken cancellationToken)
     {
+        await _cancelledCleanup.PurgeExpiredAsync(cancellationToken);
         return View(await BuildRepairTicketsPageAsync(cancellationToken));
     }
 
@@ -126,6 +106,8 @@ public sealed class RepairsController : Controller
     [HttpGet]
     public async Task<IActionResult> Ticket(Guid id, CancellationToken cancellationToken)
     {
+        await _cancelledCleanup.PurgeExpiredAsync(cancellationToken);
+
         var ticket = await _db.RepairTickets.AsNoTracking()
             .FirstOrDefaultAsync(t => t.Id == id, cancellationToken);
 
@@ -183,6 +165,9 @@ public sealed class RepairsController : Controller
             TempData["RepairError"] = "This repair was already posted to Accounts and cannot change status.";
             return RedirectToAction(nameof(Ticket), new { id });
         }
+
+        if (ticket.Status == status)
+            return RedirectToAction(nameof(Ticket), new { id });
 
         ticket.Status = status;
         ticket.ModifiedAtUtc = DateTimeOffset.UtcNow;
@@ -296,7 +281,8 @@ public sealed class RepairsController : Controller
         ticket.PartsCost = cost;
         ticket.AmountPaidCash = paidCash;
         ticket.AmountPaidWhish = paidWhish;
-        ticket.ModifiedAtUtc = DateTimeOffset.UtcNow;
+        if (ticket.Status != RepairTicketStatus.Cancelled)
+            ticket.ModifiedAtUtc = DateTimeOffset.UtcNow;
         await _db.SaveChangesAsync(cancellationToken);
 
         var money = CultureInfo.GetCultureInfo("en-US");
@@ -366,26 +352,14 @@ public sealed class RepairsController : Controller
             TicketNumber = t.TicketNumber,
             Barcode = t.Barcode,
             CustomerName = t.CustomerName,
+            Phone = t.Phone,
             DeviceSummary = t.DeviceSummary,
             Status = t.Status
         };
 
-        var columns = BoardStatuses.Select(st => new RepairTicketColumnViewModel
-        {
-            Status = st,
-            Title = RepairTicketStatusLabels.Title(st),
-            Tickets = list.Where(t => t.Status == st).Select(Map).ToList()
-        }).ToList();
-
-        var closed = list
-            .Where(t => t.Status == RepairTicketStatus.Delivered || t.Status == RepairTicketStatus.Cancelled)
-            .Select(Map)
-            .ToList();
-
         return new RepairTicketsPageViewModel
         {
-            Columns = columns,
-            ClosedTickets = closed
+            Tickets = list.Select(Map).ToList()
         };
     }
 

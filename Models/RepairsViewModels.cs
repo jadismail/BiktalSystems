@@ -28,34 +28,16 @@ public sealed class RepairTicketCardViewModel
 
     public string CustomerName { get; init; } = string.Empty;
 
+    public string? Phone { get; init; }
+
     public string DeviceSummary { get; init; } = string.Empty;
 
     public RepairTicketStatus Status { get; init; }
 }
 
-public sealed class RepairTicketColumnViewModel
-{
-    public RepairTicketStatus Status { get; init; }
-
-    public string Title { get; init; } = string.Empty;
-
-    public IReadOnlyList<RepairTicketCardViewModel> Tickets { get; init; } = Array.Empty<RepairTicketCardViewModel>();
-}
-
 public sealed class RepairTicketsPageViewModel
 {
-    public IReadOnlyList<RepairTicketColumnViewModel> Columns { get; init; } = Array.Empty<RepairTicketColumnViewModel>();
-
-    public IReadOnlyList<RepairTicketCardViewModel> ClosedTickets { get; init; } = Array.Empty<RepairTicketCardViewModel>();
-}
-
-public sealed class RepairsIndexViewModel
-{
-    public int OpenRepairsCount { get; init; }
-
-    public int DeliveredTicketsCount { get; init; }
-
-    public int OpenPurchaseOrdersCount { get; init; }
+    public IReadOnlyList<RepairTicketCardViewModel> Tickets { get; init; } = Array.Empty<RepairTicketCardViewModel>();
 }
 
 public sealed class NewRepairTicketFormModel : IValidatableObject

@@ -1,5 +1,6 @@
 /**
- * Repair tickets board filter — barcode, ticket #, device, customer.
+ * Repair tickets list filter — barcode, ticket #, device, customer, phone.
+ * Delivered tickets stay hidden until the Delivered toggle is on.
  * Barcode scanners type into the search box and usually send Enter.
  */
 (function () {
@@ -12,75 +13,113 @@
     return true;
   }
 
+  function applyFilter(input, clearBtn, toggle, meta, emptyRow, rows) {
+    var raw = ((input && input.value) || '').trim().toLowerCase();
+    var tokens = raw ? raw.split(/\s+/).filter(Boolean) : [];
+    var showDelivered = !!(toggle && toggle.getAttribute('aria-pressed') === 'true');
+    var visible = 0;
+
+    for (var r = 0; r !== rows.length; r += 1) {
+      var row = rows[r];
+      var isDelivered = row.getAttribute('data-bk-delivered') === '1';
+      var haystack = (row.getAttribute('data-bk-search') || '').toLowerCase();
+      var textOk = !tokens.length || tokensMatch(haystack, tokens);
+      var show = (showDelivered ? isDelivered : !isDelivered) && textOk;
+      row.classList.toggle('d-none', !show);
+      if (show) visible += 1;
+    }
+
+    if (emptyRow) {
+      emptyRow.classList.toggle('d-none', visible !== 0);
+      var title = emptyRow.querySelector('.fw-semibold');
+      var hint = emptyRow.querySelector('.text-muted');
+      if (title && hint) {
+        if (tokens.length) {
+          title.textContent = showDelivered ? 'No delivered tickets match' : 'No tickets match';
+          hint.textContent = 'Try a barcode, phone, customer, or device name.';
+        } else {
+          title.textContent = showDelivered ? 'No delivered tickets' : 'No open tickets';
+          hint.textContent = showDelivered
+            ? 'Delivered tickets will show here.'
+            : 'Delivered tickets stay hidden until you click Delivered.';
+        }
+      }
+    }
+
+    if (meta) {
+      var openN = parseInt(meta.getAttribute('data-open') || '0', 10) || 0;
+      var deliveredN = parseInt(meta.getAttribute('data-delivered') || '0', 10) || 0;
+      var pool = showDelivered ? deliveredN : openN;
+      if (tokens.length) {
+        meta.innerHTML =
+          'Showing <strong>' +
+          visible +
+          '</strong> of <strong>' +
+          pool +
+          '</strong> ' +
+          (showDelivered ? 'delivered' : pool === 1 ? 'ticket' : 'tickets');
+      } else if (showDelivered) {
+        meta.innerHTML = '<strong>' + deliveredN + '</strong> delivered';
+      } else {
+        meta.innerHTML =
+          '<strong>' + openN + '</strong> ' + (openN === 1 ? 'ticket' : 'tickets');
+      }
+    }
+
+    if (clearBtn) {
+      clearBtn.classList.toggle('d-none', !raw.length);
+    }
+
+    if (toggle) {
+      toggle.classList.toggle('is-active', showDelivered);
+      toggle.setAttribute('title', showDelivered ? 'Show open tickets' : 'Show delivered tickets');
+    }
+
+    return visible;
+  }
+
   function init() {
     var input = document.getElementById('bk-repair-tickets-search-q');
     var clearBtn = document.getElementById('bk-repair-tickets-search-clear');
+    var toggle = document.getElementById('bk-repair-delivered-toggle');
     var meta = document.getElementById('bk-repair-tickets-count-meta');
-    var empty = document.getElementById('bk-repair-tickets-filter-empty');
-    var cards = document.querySelectorAll('[data-bk-repair-card]');
-    if (!input || !cards.length) return;
-
-    var total = cards.length;
+    var emptyRow = document.getElementById('bk-repair-tickets-filter-empty');
+    var rows = document.querySelectorAll('tbody tr.bk-repair-row');
+    if (!toggle || !rows.length) return;
 
     function apply() {
-      var raw = (input.value || '').trim().toLowerCase();
-      var tokens = raw ? raw.split(/\s+/).filter(Boolean) : [];
-      var visible = 0;
-
-      for (var i = 0; i !== cards.length; i += 1) {
-        var card = cards[i];
-        var hay = (card.getAttribute('data-bk-search') || '').toLowerCase();
-        var show = !tokens.length || tokensMatch(hay, tokens);
-        card.classList.toggle('d-none', !show);
-        if (show) visible += 1;
-      }
-
-      document.querySelectorAll('[data-bk-repair-col]').forEach(function (col) {
-        var any = col.querySelector('[data-bk-repair-card]:not(.d-none)');
-        var placeholder = col.querySelector('[data-bk-repair-col-empty]');
-        if (placeholder) placeholder.classList.toggle('d-none', !!any);
-      });
-
-      if (empty) empty.classList.toggle('d-none', !(tokens.length && visible === 0));
-      if (meta) {
-        if (!tokens.length) {
-          meta.innerHTML = '<strong>' + total + '</strong> ticket' + (total === 1 ? '' : 's');
-        } else {
-          meta.innerHTML =
-            'Showing <strong>' +
-            visible +
-            '</strong> of <strong>' +
-            total +
-            '</strong> ticket' +
-            (total === 1 ? '' : 's');
-        }
-      }
-      if (clearBtn) clearBtn.classList.toggle('d-none', !raw.length);
+      return applyFilter(input, clearBtn, toggle, meta, emptyRow, rows);
     }
 
-    input.addEventListener('input', apply);
-    input.addEventListener('search', apply);
-    input.addEventListener('keydown', function (e) {
-      if (e.key !== 'Enter') return;
-      e.preventDefault();
-      apply();
-      var matches = Array.prototype.slice.call(
-        document.querySelectorAll('[data-bk-repair-card]:not(.d-none)')
-      );
-      if (!matches.length) return;
-      var link =
-        matches[0].tagName === 'A'
-          ? matches[0]
-          : matches[0].querySelector('a[href]');
-      if (!link) return;
-      if (matches.length === 1) {
-        window.location.href = link.href;
-        return;
-      }
-      link.focus();
-    });
+    if (input) {
+      input.addEventListener('input', apply);
+      input.addEventListener('search', apply);
+      input.addEventListener('keydown', function (e) {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        apply();
+        var matches = Array.prototype.slice.call(
+          document.querySelectorAll('[data-bk-repair-card]:not(.d-none)')
+        );
+        if (!matches.length) return;
+        var href = matches[0].getAttribute('data-href');
+        var link =
+          matches[0].tagName === 'A'
+            ? matches[0]
+            : matches[0].querySelector('a[href]');
+        if (matches.length === 1) {
+          if (href) {
+            window.location.href = href;
+            return;
+          }
+          if (link) window.location.href = link.href;
+          return;
+        }
+        if (link) link.focus();
+      });
+    }
 
-    if (clearBtn) {
+    if (clearBtn && input) {
       clearBtn.addEventListener('click', function () {
         input.value = '';
         input.focus();
@@ -88,8 +127,14 @@
       });
     }
 
+    toggle.addEventListener('click', function () {
+      var on = toggle.getAttribute('aria-pressed') === 'true';
+      toggle.setAttribute('aria-pressed', on ? 'false' : 'true');
+      apply();
+    });
+
     apply();
-    input.focus();
+    if (input) input.focus();
   }
 
   if (document.readyState === 'loading') {

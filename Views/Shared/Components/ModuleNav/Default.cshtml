@@ -109,6 +109,16 @@ else
         if (!string.Equals(controller, Model.Controller, StringComparison.OrdinalIgnoreCase))
             return false;
 
+        if (string.Equals(Model.Controller, "Repairs", StringComparison.OrdinalIgnoreCase))
+        {
+            if (string.Equals(link.Action, "Tickets", StringComparison.OrdinalIgnoreCase))
+                return IsRepairTicketAction(Model.ActiveAction)
+                    || string.Equals(Model.ActiveAction, "Index", StringComparison.OrdinalIgnoreCase);
+            if (string.Equals(link.Action, "New", StringComparison.OrdinalIgnoreCase))
+                return string.Equals(Model.ActiveAction, "New", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(Model.ActiveAction, "CreateTicket", StringComparison.OrdinalIgnoreCase);
+        }
+
         var isActive = string.Equals(link.Action, Model.ActiveAction, StringComparison.OrdinalIgnoreCase);
         if (isActive)
             return true;
@@ -175,6 +185,10 @@ else
     private static bool IsCrmCustomerAction(string? action) =>
         action is "Customers" or "Customer" or "CreateCustomer" or "NewCustomer" or "UpdateCustomer"
             or "DeactivateCustomer" or "ReactivateCustomer";
+
+    private static bool IsRepairTicketAction(string? action) =>
+        action is "Tickets" or "Ticket" or "UpdateTicketStatus" or "UpdateTicketEstimate"
+            or "DeliverTicket" or "DeleteRepairTicket";
 
     private static bool IsCrmComplaintAction(string? action) =>
         action is "Complaints" or "NewComplaint" or "CreateComplaint" or "Complaint" or "UpdateComplaint" or "DeleteComplaint"

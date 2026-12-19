@@ -1,13 +1,27 @@
 @model RepairTicketsPageViewModel
+@using System.Globalization
 @using System.Net
 @using Biktal.Domain.Repairs
 @{
-    ViewData["Title"] = "Repair tickets";
+    ViewData["Title"] = "Tickets";
     ViewData["Module"] = "Repairs";
     ViewData["ModuleSubtitle"] = "Statuses from inspection through delivery.";
-    var totalTickets = Model.Columns.Sum(c => c.Tickets.Count) + Model.ClosedTickets.Count;
+    var n = CultureInfo.InvariantCulture;
+    var deliveredCount = Model.Tickets.Count(t => t.Status == RepairTicketStatus.Delivered);
+    var openCount = Model.Tickets.Count - deliveredCount;
+    string StBadge(RepairTicketStatus s) => s switch
+    {
+        RepairTicketStatus.Intake => "text-bg-secondary",
+        RepairTicketStatus.Inspection => "text-bg-info",
+        RepairTicketStatus.WaitingParts => "text-bg-warning",
+        RepairTicketStatus.InRepair => "text-bg-primary",
+        RepairTicketStatus.ReadyForPickup => "text-bg-success",
+        RepairTicketStatus.Delivered => "text-bg-success",
+        RepairTicketStatus.Cancelled => "text-bg-dark",
+        _ => "text-bg-light border"
+    };
 }
-<div class="container pb-5 pt-3">
+<div class="container pb-5 pt-3 bk-repairs">
     @await Component.InvokeAsync("ModuleNav")
 
     <partial name="_ModuleHeader" />
@@ -27,94 +41,146 @@
         </div>
     }
 
-    <div class="d-flex flex-wrap gap-2 mb-3">
-        <a asp-action="New" class="btn btn-primary btn-sm fw-semibold"><i class="bi bi-plus-lg me-1"></i>New check-in</a>
-        <a asp-action="Index" class="btn btn-outline-secondary btn-sm">Overview</a>
+    <div class="bk-inv-toolbar bk-products-toolbar bk-card p-3 p-md-4 mb-4 d-flex flex-wrap align-items-center justify-content-between gap-3">
+        <div class="flex-grow-1 min-w-0">
+            <div class="d-flex flex-wrap align-items-center gap-2 gap-md-3">
+                <p class="small text-muted mb-0 fw-semibold">
+                    <span id="bk-repair-tickets-count-meta"
+                          data-open="@openCount"
+                          data-delivered="@deliveredCount">
+                        <strong>@openCount</strong> @(openCount == 1 ? "ticket" : "tickets")
+                    </span>
+                </p>
+                @if (Model.Tickets.Count > 0)
+                {
+                    <div class="bk-products-stat" role="status" title="Tickets that are not delivered.">
+                        <i class="bi bi-tools bk-products-stat-icon" aria-hidden="true"></i>
+                        <div class="bk-products-stat-body">
+                            <span class="bk-products-stat-label">Open</span>
+                            <span class="bk-products-stat-value font-monospace">@openCount.ToString("N0", n)</span>
+                        </div>
+                    </div>
+                    <div class="bk-products-stat" role="status" title="Delivered tickets.">
+                        <i class="bi bi-check2-circle bk-products-stat-icon" aria-hidden="true"></i>
+                        <div class="bk-products-stat-body">
+                            <span class="bk-products-stat-label">Delivered</span>
+                            <span class="bk-products-stat-value font-monospace">@deliveredCount.ToString("N0", n)</span>
+                        </div>
+                    </div>
+                }
+            </div>
+        </div>
+        <a asp-action="New" class="btn btn-primary fw-semibold px-4">
+            <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>New check-in
+        </a>
     </div>
 
-    @if (totalTickets > 0)
+    @if (Model.Tickets.Count > 0)
     {
-        <div class="bk-products-search bk-card p-3 mb-3">
+        <div class="bk-products-search bk-card p-3 p-md-3 mb-3">
             <div class="bk-products-search-form d-flex flex-column flex-sm-row gap-2 align-items-stretch align-items-sm-center" role="search" aria-label="Filter repair tickets">
                 <label for="bk-repair-tickets-search-q" class="visually-hidden">Filter tickets</label>
                 <div class="input-group flex-grow-1">
                     <span class="input-group-text bg-transparent border-end-0" aria-hidden="true"><i class="bi bi-upc-scan"></i></span>
                     <input type="search"
                            id="bk-repair-tickets-search-q"
-                           class="form-control border-start-0 ps-0 font-monospace"
+                           class="form-control border-start-0 ps-0"
                            autocomplete="off"
                            placeholder="Scan barcode, or search phone / customer…"
                            maxlength="200" />
                     <button type="button" class="btn btn-outline-secondary fw-semibold px-3 d-none" id="bk-repair-tickets-search-clear" aria-label="Clear filter">Clear</button>
                 </div>
+                <button type="button"
+                        class="bk-used-sold-toggle"
+                        id="bk-repair-delivered-toggle"
+                        aria-pressed="false"
+                        title="Show delivered tickets">
+                    <i class="bi bi-check2-circle" aria-hidden="true"></i>
+                    <span>Delivered</span>
+                </button>
             </div>
-            <p class="small text-muted mb-0 mt-2 fw-semibold" id="bk-repair-tickets-count-meta" data-total="@totalTickets">
-                <strong>@totalTickets</strong> ticket@(totalTickets == 1 ? "" : "s")
-            </p>
-            <p class="small text-muted mb-0 mt-1 fw-semibold">Scan with a barcode reader, or type device name / customer name. Press Enter after a scan.</p>
-        </div>
-        <div id="bk-repair-tickets-filter-empty" class="alert alert-light border d-none mb-3" role="status">
-            No tickets match that barcode, phone, or customer.
         </div>
     }
 
-    <div class="bk-ticket-board">
-        @foreach (var col in Model.Columns)
-        {
-            <div class="bk-ticket-col" data-bk-repair-col>
-                <h3>@col.Title</h3>
-                <div class="bk-mini-card text-muted fw-semibold @(col.Tickets.Count == 0 ? "" : "d-none")" data-bk-repair-col-empty>No tickets</div>
-                @foreach (var t in col.Tickets)
-                {
-                    var searchHaystack = $"{t.Barcode} {t.TicketNumber} {t.DeviceSummary} {t.CustomerName}".ToLowerInvariant();
-                    <a asp-action="Ticket"
-                       asp-route-id="@t.Id"
-                       class="bk-mini-card"
-                       data-bk-repair-card
-                       data-bk-search="@WebUtility.HtmlEncode(searchHaystack)">
-                        <span class="font-monospace text-primary">@t.TicketNumber</span>
-                        <span class="text-muted">·</span>
-                        @t.DeviceSummary
-                        <span class="d-block small text-muted fw-semibold mt-1">@t.CustomerName</span>
-                        @if (!string.IsNullOrWhiteSpace(t.Barcode))
+    <div class="bk-table-wrap bk-products-table-wrap bk-repairs-table-wrap">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0 bk-products-table bk-repairs-table">
+                <thead class="table-light">
+                    <tr>
+                        <th class="bk-repairs-col-number" scope="col">Ticket</th>
+                        <th class="bk-repairs-col-customer" scope="col">Customer</th>
+                        <th class="bk-repairs-col-device" scope="col">Device</th>
+                        <th class="bk-repairs-col-barcode" scope="col">Barcode</th>
+                        <th class="bk-repairs-col-status" scope="col">Status</th>
+                        <th class="text-end bk-repairs-col-actions" scope="col">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (Model.Tickets.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="6">
+                                <div class="bk-empty py-5">
+                                    <i class="bi bi-tools d-block fs-1 mb-2 opacity-50" aria-hidden="true"></i>
+                                    <p class="fw-semibold mb-1">No repair tickets yet</p>
+                                    <p class="small text-muted mb-0">Click <strong>New check-in</strong> to open the form and log a device.</p>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                    else
+                    {
+                        foreach (var t in Model.Tickets)
                         {
-                            <span class="d-block small font-monospace text-secondary mt-1">@t.Barcode</span>
+                            var delivered = t.Status == RepairTicketStatus.Delivered;
+                            var searchHaystack = $"{t.Barcode} {t.TicketNumber} {t.DeviceSummary} {t.CustomerName} {t.Phone}".ToLowerInvariant();
+                            <tr class="bk-repair-row @(delivered ? "d-none" : null)"
+                                data-bk-repair-card
+                                data-bk-delivered="@(delivered ? "1" : "0")"
+                                data-bk-search="@WebUtility.HtmlEncode(searchHaystack)"
+                                data-href="@Url.Action("Ticket", new { id = t.Id })"
+                                tabindex="0"
+                                role="link"
+                                aria-label="Open ticket @t.TicketNumber">
+                                <td class="font-monospace small fw-semibold bk-repairs-col-number">
+                                    <a asp-action="Ticket" asp-route-id="@t.Id" class="text-decoration-none">@t.TicketNumber</a>
+                                </td>
+                                <td class="fw-semibold bk-repairs-col-customer" title="@t.CustomerName">
+                                    @t.CustomerName
+                                    @if (!string.IsNullOrWhiteSpace(t.Phone))
+                                    {
+                                        <span class="d-block small text-muted fw-semibold">@t.Phone</span>
+                                    }
+                                </td>
+                                <td class="small bk-repairs-col-device" title="@t.DeviceSummary">@t.DeviceSummary</td>
+                                <td class="font-monospace small bk-repairs-col-barcode">@(string.IsNullOrWhiteSpace(t.Barcode) ? "—" : t.Barcode)</td>
+                                <td class="bk-repairs-col-status">
+                                    <span class="badge @StBadge(t.Status)">@RepairTicketStatusLabels.Title(t.Status)</span>
+                                </td>
+                                <td class="text-end bk-repairs-col-actions">
+                                    <a asp-action="Ticket" asp-route-id="@t.Id" class="btn btn-sm btn-outline-primary" title="Open @t.TicketNumber">
+                                        <i class="bi bi-pencil" aria-hidden="true"></i>
+                                        <span class="visually-hidden">Open</span>
+                                    </a>
+                                </td>
+                            </tr>
                         }
-                    </a>
-                }
-            </div>
-        }
-    </div>
-
-    @if (Model.ClosedTickets.Count > 0)
-    {
-        <div class="mt-5">
-            <h2 class="h6 fw-bold text-uppercase letter-spacing text-muted mb-3">Delivered &amp; cancelled</h2>
-            <div class="row g-2">
-                @foreach (var t in Model.ClosedTickets)
-                {
-                    var searchHaystack = $"{t.Barcode} {t.TicketNumber} {t.DeviceSummary} {t.CustomerName}".ToLowerInvariant();
-                    <div class="col-md-6 col-lg-4" data-bk-repair-card data-bk-search="@WebUtility.HtmlEncode(searchHaystack)">
-                        <a asp-action="Ticket" asp-route-id="@t.Id" class="bk-mini-card mb-0 h-100">
-                            <span class="font-monospace text-primary">@t.TicketNumber</span>
-                            <span class="text-muted">·</span>
-                            @t.DeviceSummary
-                            <span class="badge @(t.Status == RepairTicketStatus.Delivered ? "text-bg-success" : "text-bg-dark") ms-2 align-middle">@RepairTicketStatusLabels.Title(t.Status)</span>
-                            <span class="d-block small text-muted fw-semibold mt-1">@t.CustomerName</span>
-                            @if (!string.IsNullOrWhiteSpace(t.Barcode))
-                            {
-                                <span class="d-block small font-monospace text-secondary mt-1">@t.Barcode</span>
-                            }
-                        </a>
-                    </div>
-                }
-            </div>
+                        <tr id="bk-repair-tickets-filter-empty" class="@(openCount == 0 ? null : "d-none")">
+                            <td colspan="6">
+                                <div class="bk-empty py-4">
+                                    <p class="fw-semibold mb-1">No open tickets</p>
+                                    <p class="small text-muted mb-0">Delivered tickets stay hidden until you click Delivered.</p>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
         </div>
-    }
-
-    <p class="small text-muted fw-semibold mt-4 mb-0">Click a card to view details and change status. Drag-and-drop can be added later.</p>
+    </div>
 </div>
 
 @section Scripts {
     <script src="~/js/repair-tickets-filter.js" asp-append-version="true"></script>
+    <script src="~/js/repair-row-open.js" asp-append-version="true"></script>
 }

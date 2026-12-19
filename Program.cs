@@ -53,6 +53,8 @@ builder.Services.AddScoped<InstallmentPlanService>();
 builder.Services.Configure<BackupOptions>(builder.Configuration.GetSection(BackupOptions.SectionName));
 builder.Services.AddScoped<DatabaseBackupService>();
 builder.Services.AddHostedService<WeeklyBackupHostedService>();
+builder.Services.AddScoped<CancelledRepairCleanupService>();
+builder.Services.AddHostedService<CancelledRepairCleanupHostedService>();
 builder.Services.AddSingleton<Biktal.WebMVC.Services.KatshVoucherPriceStore>();
 builder.Services.AddSingleton<Biktal.WebMVC.Services.KatshAirtimePriceStore>();
 builder.Services.AddSingleton<Biktal.WebMVC.Services.KatshMobileCreditsPriceStore>();
