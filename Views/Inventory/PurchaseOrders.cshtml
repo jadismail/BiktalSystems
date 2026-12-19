@@ -237,7 +237,18 @@
                     <script type="application/json" id="bk-po-suppliers-json">@Html.Raw(supplierJson)</script>
                     <div class="mb-3">
                         <label asp-for="NewOrder.ExpectedDate" class="form-label fw-semibold small">Invoice date</label>
-                        <input asp-for="NewOrder.ExpectedDate" class="form-control" type="date" />
+                        <div class="bk-date-picker" data-bk-date-picker>
+                            <input asp-for="NewOrder.ExpectedDate" class="form-control bk-date-picker-input" type="date" autocomplete="off" />
+                            <button type="button"
+                                    class="bk-date-picker-btn"
+                                    data-bk-date-toggle
+                                    aria-label="Choose invoice date from calendar"
+                                    aria-haspopup="dialog"
+                                    aria-expanded="false">
+                                <i class="bi bi-calendar3" aria-hidden="true"></i>
+                            </button>
+                            <div class="bk-date-picker-pop d-none" data-bk-date-pop role="dialog" aria-label="Invoice date calendar"></div>
+                        </div>
                     </div>
                     <div class="mb-0">
                         <label asp-for="NewOrder.Notes" class="form-label fw-semibold small">Invoice number / notes</label>

@@ -547,9 +547,218 @@
     });
   }
 
+  function pad2(n) {
+    return String(n).padStart(2, "0");
+  }
+
+  function toIsoDate(date) {
+    return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+  }
+
+  function parseIsoDate(value) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || ""));
+    if (!match) return null;
+    const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+    if (date.getFullYear() !== Number(match[1]) || date.getMonth() !== Number(match[2]) - 1 || date.getDate() !== Number(match[3])) {
+      return null;
+    }
+    return date;
+  }
+
+  function startOfMonth(date) {
+    return new Date(date.getFullYear(), date.getMonth(), 1);
+  }
+
+  function initInvoiceDatePicker() {
+    const input = document.getElementById("NewOrder_ExpectedDate");
+    if (!input || input.dataset.bkDateReady === "1") return;
+
+    let picker = input.closest("[data-bk-date-picker]");
+    if (!picker) {
+      picker = document.createElement("div");
+      picker.className = "bk-date-picker";
+      picker.setAttribute("data-bk-date-picker", "");
+      input.parentNode.insertBefore(picker, input);
+      picker.appendChild(input);
+    }
+
+    input.classList.add("bk-date-picker-input");
+    input.setAttribute("autocomplete", "off");
+
+    let toggle = picker.querySelector("[data-bk-date-toggle]");
+    if (!toggle) {
+      toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "bk-date-picker-btn";
+      toggle.setAttribute("data-bk-date-toggle", "");
+      toggle.setAttribute("aria-label", "Choose invoice date from calendar");
+      toggle.setAttribute("aria-haspopup", "dialog");
+      toggle.setAttribute("aria-expanded", "false");
+      toggle.innerHTML = '<i class="bi bi-calendar3" aria-hidden="true"></i>';
+      picker.appendChild(toggle);
+    }
+
+    let pop = picker.querySelector("[data-bk-date-pop]");
+    if (!pop) {
+      pop = document.createElement("div");
+      pop.className = "bk-date-picker-pop d-none";
+      pop.setAttribute("data-bk-date-pop", "");
+      pop.setAttribute("role", "dialog");
+      pop.setAttribute("aria-label", "Invoice date calendar");
+      picker.appendChild(pop);
+    }
+
+    input.dataset.bkDateReady = "1";
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    let viewMonth = startOfMonth(parseIsoDate(input.value) || today);
+
+    function isOpen() {
+      return !pop.classList.contains("d-none");
+    }
+
+    function setOpen(open) {
+      pop.classList.toggle("d-none", !open);
+      toggle.setAttribute("aria-expanded", open ? "true" : "false");
+      input.setAttribute("aria-expanded", open ? "true" : "false");
+    }
+
+    function choose(date) {
+      input.value = toIsoDate(date);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      viewMonth = startOfMonth(date);
+      setOpen(false);
+      input.focus();
+    }
+
+    function render() {
+      const selected = parseIsoDate(input.value);
+      const monthLabel = viewMonth.toLocaleDateString(undefined, { month: "long", year: "numeric" });
+      const firstWeekday = (viewMonth.getDay() + 6) % 7;
+      const daysInMonth = new Date(viewMonth.getFullYear(), viewMonth.getMonth() + 1, 0).getDate();
+      const cells = [];
+
+      for (let i = 0; i < firstWeekday; i += 1) {
+        cells.push('<span class="bk-date-picker-day is-empty" aria-hidden="true"></span>');
+      }
+
+      for (let day = 1; day <= daysInMonth; day += 1) {
+        const date = new Date(viewMonth.getFullYear(), viewMonth.getMonth(), day);
+        const iso = toIsoDate(date);
+        const classes = ["bk-date-picker-day"];
+        if (iso === toIsoDate(today)) classes.push("is-today");
+        if (selected && iso === toIsoDate(selected)) classes.push("is-selected");
+        cells.push(
+          `<button type="button" class="${classes.join(" ")}" data-bk-date-day="${iso}" aria-label="${date.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}">${day}</button>`
+        );
+      }
+
+      pop.innerHTML = `
+        <div class="bk-date-picker-head">
+          <button type="button" class="bk-date-picker-nav" data-bk-date-prev aria-label="Previous month">
+            <i class="bi bi-chevron-left" aria-hidden="true"></i>
+          </button>
+          <div class="bk-date-picker-month">${monthLabel}</div>
+          <button type="button" class="bk-date-picker-nav" data-bk-date-next aria-label="Next month">
+            <i class="bi bi-chevron-right" aria-hidden="true"></i>
+          </button>
+        </div>
+        <div class="bk-date-picker-week" aria-hidden="true">
+          <span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span><span>Su</span>
+        </div>
+        <div class="bk-date-picker-grid">${cells.join("")}</div>
+        <div class="bk-date-picker-foot">
+          <button type="button" class="bk-date-picker-link" data-bk-date-today>Today</button>
+          <button type="button" class="bk-date-picker-link" data-bk-date-clear>Clear</button>
+        </div>`;
+    }
+
+    function openCalendar() {
+      viewMonth = startOfMonth(parseIsoDate(input.value) || today);
+      render();
+      setOpen(true);
+    }
+
+    function closeCalendar() {
+      setOpen(false);
+    }
+
+    toggle.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (isOpen()) closeCalendar();
+      else openCalendar();
+    });
+
+    input.addEventListener("mousedown", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      input.focus();
+      openCalendar();
+    });
+
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " " || e.key === "ArrowDown") {
+        e.preventDefault();
+        openCalendar();
+      } else if (e.key === "Escape" && isOpen()) {
+        e.preventDefault();
+        closeCalendar();
+      }
+    });
+
+    pop.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const prev = e.target.closest("[data-bk-date-prev]");
+      const next = e.target.closest("[data-bk-date-next]");
+      const day = e.target.closest("[data-bk-date-day]");
+      const todayBtn = e.target.closest("[data-bk-date-today]");
+      const clearBtn = e.target.closest("[data-bk-date-clear]");
+
+      if (prev) {
+        viewMonth = new Date(viewMonth.getFullYear(), viewMonth.getMonth() - 1, 1);
+        render();
+        return;
+      }
+      if (next) {
+        viewMonth = new Date(viewMonth.getFullYear(), viewMonth.getMonth() + 1, 1);
+        render();
+        return;
+      }
+      if (day) {
+        const picked = parseIsoDate(day.getAttribute("data-bk-date-day"));
+        if (picked) choose(picked);
+        return;
+      }
+      if (todayBtn) {
+        choose(today);
+        return;
+      }
+      if (clearBtn) {
+        input.value = "";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+        closeCalendar();
+        input.focus();
+      }
+    });
+
+    document.addEventListener("click", (e) => {
+      if (!isOpen()) return;
+      if (picker.contains(e.target)) return;
+      closeCalendar();
+    });
+
+    const modal = document.getElementById("bk-create-po-modal");
+    modal?.addEventListener("hidden.bs.modal", closeCalendar);
+  }
+
   document.addEventListener("DOMContentLoaded", () => {
     initSupplierPicker();
     initProductPicker();
     initLiveLines();
+    initInvoiceDatePicker();
   });
 })();
