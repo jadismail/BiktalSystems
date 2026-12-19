@@ -1,7 +1,7 @@
-@model SupportTicketDetailViewModel
+@model ComplaintDetailViewModel
 @using System.Globalization
 @{
-    ViewData["Title"] = Model.TicketNumber;
+    ViewData["Title"] = Model.ComplaintNumber;
     ViewData["Module"] = "CRM";
     ViewData["ModuleSubtitle"] = "Complaint detail.";
     var money = CultureInfo.GetCultureInfo("en-US");
@@ -11,8 +11,8 @@
 
     <nav class="bk-crm-bc mb-2" aria-label="Breadcrumb">
         <ol class="breadcrumb small mb-0">
-            <li class="breadcrumb-item"><a asp-action="Tickets">Complaints</a></li>
-            <li class="breadcrumb-item active" aria-current="page">@Model.TicketNumber</li>
+            <li class="breadcrumb-item"><a asp-action="Complaints">Complaints</a></li>
+            <li class="breadcrumb-item active" aria-current="page">@Model.ComplaintNumber</li>
         </ol>
     </nav>
 
@@ -34,7 +34,7 @@
     <div class="bk-crm-ticket-head mb-4">
         <div>
             <p class="small text-uppercase fw-bold text-muted letter-spacing mb-1">Complaint</p>
-            <h1 class="bk-crm-ticket-ref mb-2 font-monospace">@Model.TicketNumber</h1>
+            <h1 class="bk-crm-ticket-ref mb-2 font-monospace">@Model.ComplaintNumber</h1>
             <p class="small text-muted mb-0 fw-semibold">
                 Opened @Model.CreatedAtUtc.ToLocalTime().ToString("g", money)
                 @if (Model.CustomerId is Guid cid)
@@ -54,12 +54,21 @@
                 <p class="mb-0 text-muted">@Model.Description</p>
             }
         </div>
-        <a asp-action="Tickets" class="btn btn-outline-secondary btn-sm fw-semibold align-self-start">Back to list</a>
+        <div class="d-flex flex-wrap gap-2 align-self-start">
+            <form asp-action="DeleteComplaint" method="post" data-bk-complaint-delete data-complaint-number="@Model.ComplaintNumber">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="id" value="@Model.Id" />
+                <button type="submit" class="btn btn-outline-danger btn-sm fw-semibold">
+                    <i class="bi bi-trash me-1" aria-hidden="true"></i>Delete
+                </button>
+            </form>
+            <a asp-action="Complaints" class="btn btn-outline-secondary btn-sm fw-semibold">Back to list</a>
+        </div>
     </div>
 
     <div class="bk-crm-panel p-4">
         <div class="bk-crm-panel-title">Update status &amp; priority</div>
-        <form asp-action="UpdateSupportTicket" method="post" class="row g-3 align-items-end">
+        <form asp-action="UpdateComplaint" method="post" class="row g-3 align-items-end">
             @Html.AntiForgeryToken()
             <input type="hidden" name="id" value="@Model.Id" />
             <div class="col-md-5">
@@ -100,3 +109,7 @@
         </form>
     </div>
 </div>
+
+@section Scripts {
+    <script src="~/js/complaint-delete.js" asp-append-version="true"></script>
+}

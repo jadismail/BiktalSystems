@@ -97,7 +97,7 @@ else
         {
             if (string.Equals(link.Action, "Customers", StringComparison.OrdinalIgnoreCase))
                 return IsCrmCustomerSection();
-            if (string.Equals(link.Action, "Tickets", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(link.Action, "Complaints", StringComparison.OrdinalIgnoreCase))
                 return IsCrmComplaintAction(Model.ActiveAction)
                     && string.Equals(Model.Controller, "Crm", StringComparison.OrdinalIgnoreCase);
             if (string.Equals(link.Action, "Loyalty", StringComparison.OrdinalIgnoreCase))
@@ -177,7 +177,8 @@ else
             or "DeactivateCustomer" or "ReactivateCustomer";
 
     private static bool IsCrmComplaintAction(string? action) =>
-        action is "Tickets" or "NewTicket" or "CreateTicket" or "SupportTicket" or "UpdateSupportTicket";
+        action is "Complaints" or "NewComplaint" or "CreateComplaint" or "Complaint" or "UpdateComplaint" or "DeleteComplaint"
+            or "Tickets" or "NewTicket" or "SupportTicket";
 
     private static bool IsSubActive(string linkAction, string? activeAction)
     {

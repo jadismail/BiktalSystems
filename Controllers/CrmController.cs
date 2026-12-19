@@ -250,26 +250,46 @@ public sealed class CrmController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> Tickets(CancellationToken cancellationToken)
+    public async Task<IActionResult> Complaints(bool add, CancellationToken cancellationToken)
     {
-        return View(await BuildTicketsPageAsync(cancellationToken));
+        return View(await BuildComplaintsPageAsync(cancellationToken, openNewModal: add));
     }
 
     [HttpGet]
-    public async Task<IActionResult> NewTicket(CancellationToken cancellationToken)
+    public IActionResult Tickets()
     {
-        return View(await BuildNewTicketPageAsync(new CreateSupportTicketFormModel(), cancellationToken));
+        return RedirectToAction(nameof(Complaints));
+    }
+
+    [HttpGet]
+    public IActionResult NewComplaint()
+    {
+        return RedirectToAction(nameof(Complaints), new { add = true });
+    }
+
+    [HttpGet]
+    public IActionResult NewTicket()
+    {
+        return RedirectToAction(nameof(Complaints), new { add = true });
     }
 
     [HttpPost]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> CreateTicket([Bind(Prefix = "Form")] CreateSupportTicketFormModel model, CancellationToken cancellationToken)
+    public async Task<IActionResult> CreateComplaint(
+        [Bind(Prefix = nameof(CrmComplaintsPageViewModel.CreateForm))] CreateComplaintFormModel model,
+        CancellationToken cancellationToken)
     {
-        if (!ModelState.IsValid)
-            return View("NewTicket", await BuildNewTicketPageAsync(model, cancellationToken));
+        if (string.IsNullOrWhiteSpace(model.Subject))
+            ModelState.AddModelError(nameof(model.Subject), "Subject is required.");
 
-        var number = await AllocateSupportTicketNumberAsync(cancellationToken);
-        var ticket = new CrmSupportTicket
+        if (!ModelState.IsValid)
+        {
+            PrefixCreateFormModelState();
+            return View("Complaints", await BuildComplaintsPageAsync(cancellationToken, model, openNewModal: true));
+        }
+
+        var number = await AllocateComplaintNumberAsync(cancellationToken);
+        var complaint = new CrmSupportTicket
         {
             TicketNumber = number,
             CustomerId = model.CustomerId is Guid g && g != Guid.Empty ? g : null,
@@ -280,15 +300,15 @@ public sealed class CrmController : Controller
             CreatedAtUtc = DateTimeOffset.UtcNow
         };
 
-        _db.CrmSupportTickets.Add(ticket);
+        _db.CrmSupportTickets.Add(complaint);
         await _db.SaveChangesAsync(cancellationToken);
 
-        TempData["CrmMessage"] = $"Ticket {number} created.";
-        return RedirectToAction(nameof(SupportTicket), new { id = ticket.Id });
+        TempData["CrmMessage"] = $"Complaint {number} created.";
+        return RedirectToAction(nameof(Complaint), new { id = complaint.Id });
     }
 
     [HttpGet]
-    public async Task<IActionResult> SupportTicket(Guid id, CancellationToken cancellationToken)
+    public async Task<IActionResult> Complaint(Guid id, CancellationToken cancellationToken)
     {
         var t = await _db.CrmSupportTickets.AsNoTracking()
             .Include(x => x.Customer)
@@ -297,10 +317,10 @@ public sealed class CrmController : Controller
         if (t is null)
             return NotFound();
 
-        var vm = new SupportTicketDetailViewModel
+        return View(new ComplaintDetailViewModel
         {
             Id = t.Id,
-            TicketNumber = t.TicketNumber,
+            ComplaintNumber = t.TicketNumber,
             CustomerId = t.CustomerId,
             CustomerName = t.Customer?.FullName,
             Subject = t.Subject,
@@ -308,19 +328,23 @@ public sealed class CrmController : Controller
             Status = t.Status,
             Priority = t.Priority,
             CreatedAtUtc = t.CreatedAtUtc
-        };
+        });
+    }
 
-        return View(vm);
+    [HttpGet]
+    public IActionResult SupportTicket(Guid id)
+    {
+        return RedirectToAction(nameof(Complaint), new { id });
     }
 
     [HttpPost]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> UpdateSupportTicket(Guid id, CrmSupportTicketStatus status, CrmSupportTicketPriority priority, CancellationToken cancellationToken)
+    public async Task<IActionResult> UpdateComplaint(Guid id, CrmSupportTicketStatus status, CrmSupportTicketPriority priority, CancellationToken cancellationToken)
     {
         if (!Enum.IsDefined(typeof(CrmSupportTicketStatus), status) || !Enum.IsDefined(typeof(CrmSupportTicketPriority), priority))
         {
             TempData["CrmError"] = "Invalid status or priority.";
-            return RedirectToAction(nameof(SupportTicket), new { id });
+            return RedirectToAction(nameof(Complaint), new { id });
         }
 
         var t = await _db.CrmSupportTickets.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
@@ -332,8 +356,24 @@ public sealed class CrmController : Controller
         t.ModifiedAtUtc = DateTimeOffset.UtcNow;
         await _db.SaveChangesAsync(cancellationToken);
 
-        TempData["CrmMessage"] = "Ticket updated.";
-        return RedirectToAction(nameof(SupportTicket), new { id });
+        TempData["CrmMessage"] = "Complaint updated.";
+        return RedirectToAction(nameof(Complaint), new { id });
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> DeleteComplaint(Guid id, CancellationToken cancellationToken)
+    {
+        var t = await _db.CrmSupportTickets.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
+        if (t is null)
+            return RedirectToAction(nameof(Complaints));
+
+        var number = t.TicketNumber;
+        _db.CrmSupportTickets.Remove(t);
+        await _db.SaveChangesAsync(cancellationToken);
+
+        TempData["CrmMessage"] = $"Complaint {number} was deleted.";
+        return RedirectToAction(nameof(Complaints));
     }
 
     private async Task<CrmCustomersPageViewModel> BuildCustomersPageAsync(
@@ -440,16 +480,19 @@ public sealed class CrmController : Controller
         };
     }
 
-    private async Task<CrmTicketsPageViewModel> BuildTicketsPageAsync(CancellationToken cancellationToken)
+    private async Task<CrmComplaintsPageViewModel> BuildComplaintsPageAsync(
+        CancellationToken cancellationToken,
+        CreateComplaintFormModel? createForm = null,
+        bool openNewModal = false)
     {
         var rows = await _db.CrmSupportTickets.AsNoTracking()
             .Include(t => t.Customer)
             .OrderByDescending(t => t.CreatedAtUtc)
             .Take(150)
-            .Select(t => new CrmSupportTicketListRowViewModel
+            .Select(t => new CrmComplaintListRowViewModel
             {
                 Id = t.Id,
-                TicketNumber = t.TicketNumber,
+                ComplaintNumber = t.TicketNumber,
                 CustomerName = t.Customer != null ? t.Customer.FullName : null,
                 Subject = t.Subject,
                 Status = t.Status,
@@ -457,25 +500,26 @@ public sealed class CrmController : Controller
             })
             .ToListAsync(cancellationToken);
 
-        return new CrmTicketsPageViewModel { Tickets = rows };
-    }
-
-    private async Task<NewTicketPageViewModel> BuildNewTicketPageAsync(CreateSupportTicketFormModel form, CancellationToken cancellationToken)
-    {
         var options = await _db.CrmCustomers.AsNoTracking()
             .Where(c => c.IsActive)
             .OrderBy(c => c.FullName)
             .Select(c => new CrmCustomerOptionViewModel
             {
                 Id = c.Id,
-                Label = c.FullName
+                Label = c.FullName + (c.Phone != null ? " · " + c.Phone : "")
             })
             .ToListAsync(cancellationToken);
 
-        return new NewTicketPageViewModel { Form = form, CustomerOptions = options };
+        return new CrmComplaintsPageViewModel
+        {
+            Complaints = rows,
+            CustomerOptions = options,
+            CreateForm = createForm ?? new CreateComplaintFormModel(),
+            OpenNewModal = openNewModal
+        };
     }
 
-    private async Task<string> AllocateSupportTicketNumberAsync(CancellationToken cancellationToken)
+    private async Task<string> AllocateComplaintNumberAsync(CancellationToken cancellationToken)
     {
         var prefix = $"ST-{DateTime.UtcNow:yyyyMMdd}-";
 
@@ -494,7 +538,7 @@ public sealed class CrmController : Controller
         }
 
         if (next > 9999)
-            throw new InvalidOperationException("Daily support ticket sequence exhausted.");
+            throw new InvalidOperationException("Daily complaint sequence exhausted.");
 
         return $"{prefix}{next:D4}";
     }

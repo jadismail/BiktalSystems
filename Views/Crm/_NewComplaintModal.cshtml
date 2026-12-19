@@ -1,0 +1,54 @@
+@model CrmComplaintsPageViewModel
+<div class="modal fade" id="bk-new-complaint-modal" tabindex="-1" aria-labelledby="bk-new-complaint-modal-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow-lg">
+            <div class="modal-header border-0 pb-0">
+                <h2 class="modal-title h5 fw-bold" id="bk-new-complaint-modal-title">New complaint</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body pt-2">
+                <form asp-action="CreateComplaint" method="post" id="bk-new-complaint-form" novalidate>
+                    @Html.AntiForgeryToken()
+                    @if (ViewData.ModelState.ErrorCount > 0)
+                    {
+                        <div asp-validation-summary="All" class="alert alert-danger py-2 small mb-3" role="alert"></div>
+                    }
+                    <div class="row g-3">
+                        <div class="col-12">
+                            <label asp-for="CreateForm.CustomerId" class="form-label small fw-bold">Customer (optional)</label>
+                            <select asp-for="CreateForm.CustomerId" class="form-select" title="Link to profile or leave blank">
+                                <option value="">Walk-in / not linked</option>
+                                @foreach (var o in Model.CustomerOptions)
+                                {
+                                    <option value="@o.Id">@o.Label</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="col-12">
+                            <label asp-for="CreateForm.Subject" class="form-label small fw-bold"></label>
+                            <input asp-for="CreateForm.Subject" class="form-control" required />
+                            <span asp-validation-for="CreateForm.Subject" class="text-danger small d-block mt-1"></span>
+                        </div>
+                        <div class="col-12">
+                            <label asp-for="CreateForm.Description" class="form-label small fw-bold"></label>
+                            <textarea asp-for="CreateForm.Description" class="form-control" rows="3"></textarea>
+                        </div>
+                        <div class="col-12">
+                            <label asp-for="CreateForm.Priority" class="form-label small fw-bold"></label>
+                            <select asp-for="CreateForm.Priority" class="form-select">
+                                @foreach (CrmSupportTicketPriority p in Enum.GetValues<CrmSupportTicketPriority>())
+                                {
+                                    <option value="@((int)p)">@CrmSupportTicketPriorityLabels.Title(p)</option>
+                                }
+                            </select>
+                        </div>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer border-0 pt-0">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" form="bk-new-complaint-form" class="btn btn-primary fw-semibold">Create complaint</button>
+            </div>
+        </div>
+    </div>
+</div>

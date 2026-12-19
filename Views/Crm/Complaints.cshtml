@@ -1,0 +1,157 @@
+@model CrmComplaintsPageViewModel
+@using System.Globalization
+@{
+    ViewData["Title"] = "Complaints";
+    ViewData["Module"] = "CRM";
+    ViewData["ModuleSubtitle"] = "Customer complaints and general support, separate from repair tickets.";
+    string StBadge(CrmSupportTicketStatus s) => s switch
+    {
+        CrmSupportTicketStatus.New => "text-bg-primary",
+        CrmSupportTicketStatus.InProgress => "text-bg-info",
+        CrmSupportTicketStatus.WaitingCustomer => "text-bg-warning",
+        CrmSupportTicketStatus.Resolved => "text-bg-success",
+        CrmSupportTicketStatus.Closed => "text-bg-secondary",
+        _ => "text-bg-light border"
+    };
+    string PrBadge(CrmSupportTicketPriority p) => p switch
+    {
+        CrmSupportTicketPriority.High => "text-bg-danger",
+        CrmSupportTicketPriority.Normal => "text-bg-light border",
+        CrmSupportTicketPriority.Low => "text-bg-secondary",
+        _ => "text-bg-light border"
+    };
+    var openCount = Model.Complaints.Count(c =>
+        c.Status is not CrmSupportTicketStatus.Resolved and not CrmSupportTicketStatus.Closed);
+}
+<div class="container pb-5 pt-3 bk-crm">
+    @await Component.InvokeAsync("ModuleNav")
+
+    <partial name="_ModuleHeader" />
+
+    @if (TempData["CrmMessage"] is string okMsg)
+    {
+        <div class="alert alert-success border-0 shadow-sm d-flex align-items-start gap-2 mb-4" role="status">
+            <i class="bi bi-check-circle-fill flex-shrink-0 mt-1" aria-hidden="true"></i>
+            <div>@okMsg</div>
+        </div>
+    }
+    @if (TempData["CrmError"] is string errMsg)
+    {
+        <div class="alert alert-warning border-0 shadow-sm d-flex align-items-start gap-2 mb-4" role="alert">
+            <i class="bi bi-exclamation-triangle-fill flex-shrink-0 mt-1" aria-hidden="true"></i>
+            <div>@errMsg</div>
+        </div>
+    }
+
+    <div class="bk-inv-toolbar bk-products-toolbar bk-card p-3 p-md-4 mb-4 d-flex flex-wrap align-items-center justify-content-between gap-3">
+        <div class="flex-grow-1 min-w-0">
+            <div class="d-flex flex-wrap align-items-center gap-2 gap-md-3">
+                <p class="small text-muted mb-0 fw-semibold">
+                    <strong>@Model.Complaints.Count</strong> @(Model.Complaints.Count == 1 ? "complaint" : "complaints")
+                </p>
+                @if (Model.Complaints.Count > 0)
+                {
+                    <div class="bk-products-stat" role="status" title="Complaints that are not resolved or closed.">
+                        <i class="bi bi-chat-left-dots bk-products-stat-icon" aria-hidden="true"></i>
+                        <div class="bk-products-stat-body">
+                            <span class="bk-products-stat-label">Open</span>
+                            <span class="bk-products-stat-value font-monospace">@openCount.ToString("N0", CultureInfo.InvariantCulture)</span>
+                        </div>
+                    </div>
+                }
+            </div>
+        </div>
+        <button type="button" class="btn btn-primary fw-semibold px-4" data-bs-toggle="modal" data-bs-target="#bk-new-complaint-modal" id="bk-open-new-complaint">
+            <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>New complaint
+        </button>
+    </div>
+
+    <div class="bk-table-wrap bk-products-table-wrap bk-complaints-table-wrap">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0 bk-products-table bk-complaints-table">
+                <thead class="table-light">
+                    <tr>
+                        <th class="bk-complaints-col-number" scope="col">Complaint</th>
+                        <th class="bk-complaints-col-customer" scope="col">Customer</th>
+                        <th class="bk-complaints-col-subject" scope="col">Subject</th>
+                        <th class="bk-complaints-col-priority" scope="col">Priority</th>
+                        <th class="bk-complaints-col-status" scope="col">Status</th>
+                        <th class="text-end bk-complaints-col-actions" scope="col">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (Model.Complaints.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="6">
+                                <div class="bk-empty py-5">
+                                    <i class="bi bi-chat-left-dots d-block fs-1 mb-2 opacity-50" aria-hidden="true"></i>
+                                    <p class="fw-semibold mb-1">No complaints yet</p>
+                                    <p class="small text-muted mb-0">Click <strong>New complaint</strong> to open the form and log one.</p>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                    else
+                    {
+                        foreach (var row in Model.Complaints)
+                        {
+                            <tr>
+                                <td class="font-monospace small fw-semibold bk-complaints-col-number">
+                                    <a asp-action="Complaint" asp-route-id="@row.Id" class="text-decoration-none">@row.ComplaintNumber</a>
+                                </td>
+                                <td class="small bk-complaints-col-customer">
+                                    @if (string.IsNullOrWhiteSpace(row.CustomerName))
+                                    {
+                                        <span class="text-muted">—</span>
+                                    }
+                                    else
+                                    {
+                                        @row.CustomerName
+                                    }
+                                </td>
+                                <td class="fw-semibold bk-complaints-col-subject" title="@row.Subject">@row.Subject</td>
+                                <td class="bk-complaints-col-priority"><span class="badge @PrBadge(row.Priority)">@CrmSupportTicketPriorityLabels.Title(row.Priority)</span></td>
+                                <td class="bk-complaints-col-status"><span class="badge @StBadge(row.Status)">@CrmSupportTicketStatusLabels.Title(row.Status)</span></td>
+                                <td class="text-end bk-complaints-col-actions">
+                                    <div class="d-inline-flex gap-1 justify-content-end">
+                                        <a asp-action="Complaint" asp-route-id="@row.Id" class="btn btn-sm btn-outline-primary" title="Open @row.ComplaintNumber">
+                                            <i class="bi bi-pencil" aria-hidden="true"></i>
+                                            <span class="visually-hidden">Open</span>
+                                        </a>
+                                        <form asp-action="DeleteComplaint" method="post" class="d-inline" data-bk-complaint-delete data-complaint-number="@row.ComplaintNumber">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="id" value="@row.Id" />
+                                            <button type="submit" class="btn btn-sm btn-outline-danger" title="Delete @row.ComplaintNumber">
+                                                <i class="bi bi-trash" aria-hidden="true"></i>
+                                                <span class="visually-hidden">Delete</span>
+                                            </button>
+                                        </form>
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<partial name="_NewComplaintModal" />
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+    <script src="~/js/complaint-delete.js" asp-append-version="true"></script>
+    @if (Model.OpenNewModal)
+    {
+        <script>
+            document.addEventListener('DOMContentLoaded', function () {
+                var el = document.getElementById('bk-new-complaint-modal');
+                if (el && window.bootstrap && bootstrap.Modal) {
+                    bootstrap.Modal.getOrCreateInstance(el).show();
+                }
+            });
+        </script>
+    }
+}

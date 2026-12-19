@@ -62,7 +62,7 @@ public sealed class ModuleNavViewComponent : ViewComponent
                     new("All customers", "Customers"),
                     new("Debits", "Index", "Installments")
                 ]),
-                new("Complaints", "Tickets"),
+                new("Complaints", "Complaints"),
                 new("Loyalty Program", "Loyalty")
             ],
             ["Installments"] =
@@ -72,7 +72,7 @@ public sealed class ModuleNavViewComponent : ViewComponent
                     new("All customers", "Customers", "Crm"),
                     new("Debits", "Index", "Installments")
                 ]),
-                new("Complaints", "Tickets", "Crm"),
+                new("Complaints", "Complaints", "Crm"),
                 new("Loyalty Program", "Loyalty", "Crm")
             ],
             ["Operations"] =

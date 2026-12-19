@@ -236,11 +236,11 @@ public sealed class CreateCrmCampaignFormModel : IValidatableObject
     }
 }
 
-public sealed class CrmSupportTicketListRowViewModel
+public sealed class CrmComplaintListRowViewModel
 {
     public Guid Id { get; init; }
 
-    public string TicketNumber { get; init; } = string.Empty;
+    public string ComplaintNumber { get; init; } = string.Empty;
 
     public string? CustomerName { get; init; }
 
@@ -251,12 +251,20 @@ public sealed class CrmSupportTicketListRowViewModel
     public CrmSupportTicketPriority Priority { get; init; }
 }
 
-public sealed class CrmTicketsPageViewModel
+public sealed class CrmComplaintsPageViewModel
 {
-    public IReadOnlyList<CrmSupportTicketListRowViewModel> Tickets { get; init; } = Array.Empty<CrmSupportTicketListRowViewModel>();
+    public IReadOnlyList<CrmComplaintListRowViewModel> Complaints { get; init; } =
+        Array.Empty<CrmComplaintListRowViewModel>();
+
+    public IReadOnlyList<CrmCustomerOptionViewModel> CustomerOptions { get; init; } =
+        Array.Empty<CrmCustomerOptionViewModel>();
+
+    public CreateComplaintFormModel CreateForm { get; init; } = new();
+
+    public bool OpenNewModal { get; init; }
 }
 
-public sealed class CreateSupportTicketFormModel
+public sealed class CreateComplaintFormModel
 {
     public Guid? CustomerId { get; set; }
 
@@ -273,18 +281,11 @@ public sealed class CreateSupportTicketFormModel
     public CrmSupportTicketPriority Priority { get; set; } = CrmSupportTicketPriority.Normal;
 }
 
-public sealed class NewTicketPageViewModel
-{
-    public required CreateSupportTicketFormModel Form { get; init; }
-
-    public required IReadOnlyList<CrmCustomerOptionViewModel> CustomerOptions { get; init; }
-}
-
-public sealed class SupportTicketDetailViewModel
+public sealed class ComplaintDetailViewModel
 {
     public Guid Id { get; init; }
 
-    public string TicketNumber { get; init; } = string.Empty;
+    public string ComplaintNumber { get; init; } = string.Empty;
 
     public Guid? CustomerId { get; init; }
 

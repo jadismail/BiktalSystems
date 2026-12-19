@@ -6602,6 +6602,41 @@ body.bk-page-inventory .bk-main {
   width: 5.75rem;
 }
 
+.bk-complaints-table {
+  table-layout: fixed;
+  width: 100%;
+}
+
+.bk-complaints-col-number {
+  width: 16%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bk-complaints-col-customer {
+  width: 18%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bk-complaints-col-subject {
+  width: 30%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bk-complaints-col-priority,
+.bk-complaints-col-status {
+  width: 13%;
+}
+
+.bk-complaints-col-actions {
+  width: 5.75rem;
+}
+
 .bk-products-col-category .badge,
 .bk-products-col-brand .badge {
   max-width: 100%;
