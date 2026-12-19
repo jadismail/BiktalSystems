@@ -20,10 +20,24 @@
         </div>
     }
 
-    <div class="bk-inv-toolbar bk-card p-3 p-md-4 mb-4 d-flex flex-wrap align-items-center justify-content-between gap-3">
-        <div>
-            <h2 class="h5 fw-bold mb-1">Supplier directory</h2>
-            <p class="small text-muted mb-0 fw-semibold">@Model.Suppliers.Count @(Model.Suppliers.Count == 1 ? "supplier" : "suppliers") · pick these when entering an <a asp-action="PurchaseOrders" class="fw-semibold">invoice</a>.</p>
+    <div class="bk-inv-toolbar bk-products-toolbar bk-card p-3 p-md-4 mb-4 d-flex flex-wrap align-items-center justify-content-between gap-3">
+        <div class="flex-grow-1 min-w-0">
+            <div class="d-flex flex-wrap align-items-center gap-2 gap-md-3">
+                <p class="small text-muted mb-0 fw-semibold">
+                    <strong>@Model.Suppliers.Count</strong> @(Model.Suppliers.Count == 1 ? "supplier" : "suppliers")
+                </p>
+                @if (Model.Suppliers.Count > 0)
+                {
+                    var linkedInvoices = Model.Suppliers.Sum(s => s.PurchaseOrderCount);
+                    <div class="bk-products-stat" role="status" title="Invoices linked to a supplier in this directory.">
+                        <i class="bi bi-receipt bk-products-stat-icon" aria-hidden="true"></i>
+                        <div class="bk-products-stat-body">
+                            <span class="bk-products-stat-label">Linked invoices</span>
+                            <span class="bk-products-stat-value font-monospace">@linkedInvoices.ToString("N0")</span>
+                        </div>
+                    </div>
+                }
+            </div>
         </div>
         <button type="button" class="btn btn-primary fw-semibold px-4" data-bs-toggle="modal" data-bs-target="#bk-add-supplier-modal">
             <i class="bi bi-person-plus me-1" aria-hidden="true"></i>Add supplier

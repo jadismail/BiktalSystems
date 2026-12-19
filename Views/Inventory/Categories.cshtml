@@ -20,10 +20,24 @@
         </div>
     }
 
-    <div class="bk-inv-toolbar bk-card p-3 p-md-4 mb-4 d-flex flex-wrap align-items-center justify-content-between gap-3">
-        <div>
-            <h2 class="h5 fw-bold mb-1">Category catalog</h2>
-            <p class="small text-muted mb-0 fw-semibold">@Model.Categories.Count @(Model.Categories.Count == 1 ? "group" : "groups") · product counts match the <strong>Category</strong> field on each SKU.</p>
+    <div class="bk-inv-toolbar bk-products-toolbar bk-card p-3 p-md-4 mb-4 d-flex flex-wrap align-items-center justify-content-between gap-3">
+        <div class="flex-grow-1 min-w-0">
+            <div class="d-flex flex-wrap align-items-center gap-2 gap-md-3">
+                <p class="small text-muted mb-0 fw-semibold">
+                    <strong>@Model.Categories.Count</strong> @(Model.Categories.Count == 1 ? "category" : "categories")
+                </p>
+                @if (Model.Categories.Count > 0)
+                {
+                    var assignedProducts = Model.Categories.Sum(c => c.ProductCount);
+                    <div class="bk-products-stat" role="status" title="Products currently assigned to a category.">
+                        <i class="bi bi-box-seam bk-products-stat-icon" aria-hidden="true"></i>
+                        <div class="bk-products-stat-body">
+                            <span class="bk-products-stat-label">Assigned products</span>
+                            <span class="bk-products-stat-value font-monospace">@assignedProducts.ToString("N0")</span>
+                        </div>
+                    </div>
+                }
+            </div>
         </div>
         <button type="button" class="btn btn-primary fw-semibold px-4" data-bs-toggle="modal" data-bs-target="#bk-add-category-modal" id="bk-open-add-category">
             <i class="bi bi-folder-plus me-1" aria-hidden="true"></i>Add category

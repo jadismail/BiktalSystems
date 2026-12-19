@@ -511,7 +511,6 @@ public sealed class InventoryController : Controller
     {
         ViewData["Title"] = "Categories";
         ViewData["Module"] = "Inventory";
-        ViewData["ModuleSubtitle"] = "Canonical groups for products, POS search, and reporting.";
 
         var vm = await BuildCategoriesPageAsync(cancellationToken);
         return View(vm);
@@ -525,7 +524,6 @@ public sealed class InventoryController : Controller
     {
         ViewData["Title"] = "Categories";
         ViewData["Module"] = "Inventory";
-        ViewData["ModuleSubtitle"] = "Canonical groups for products, POS search, and reporting.";
 
         var nameNorm = model.Name.Trim();
         if (nameNorm.Length > 0 &&
@@ -599,7 +597,6 @@ public sealed class InventoryController : Controller
     {
         ViewData["Title"] = "Brands";
         ViewData["Module"] = "Inventory";
-        ViewData["ModuleSubtitle"] = "Manufacturer master list — optional on each product.";
 
         var vm = await BuildBrandsPageAsync(cancellationToken);
         return View(vm);
@@ -613,7 +610,6 @@ public sealed class InventoryController : Controller
     {
         ViewData["Title"] = "Brands";
         ViewData["Module"] = "Inventory";
-        ViewData["ModuleSubtitle"] = "Manufacturer master list — optional on each product.";
 
         var nameNorm = model.Name.Trim();
         if (nameNorm.Length > 0 &&
@@ -1030,7 +1026,6 @@ public sealed class InventoryController : Controller
         ViewData["BodyClass"] = "bk-po-page";
         ViewData["Title"] = "Invoice entry";
         ViewData["Module"] = "Inventory";
-        ViewData["ModuleSubtitle"] = "Enter the supplier invoice that arrived, check it matches, then accept to put everything into stock.";
 
         var vm = await BuildPurchaseOrdersPageAsync(cancellationToken);
         return View(vm);
@@ -1045,7 +1040,6 @@ public sealed class InventoryController : Controller
         ViewData["BodyClass"] = "bk-po-page";
         ViewData["Title"] = "Invoice entry";
         ViewData["Module"] = "Inventory";
-        ViewData["ModuleSubtitle"] = "Enter the supplier invoice that arrived, check it matches, then accept to put everything into stock.";
 
         if (!ModelState.IsValid)
         {
@@ -1712,7 +1706,6 @@ public sealed class InventoryController : Controller
         ViewData["BodyClass"] = "bk-suppliers-page";
         ViewData["Title"] = "Suppliers";
         ViewData["Module"] = "Inventory";
-        ViewData["ModuleSubtitle"] = "Vendor directory used when entering invoices.";
 
         var vm = await BuildSuppliersPageAsync(cancellationToken);
         return View(vm);
@@ -1728,7 +1721,6 @@ public sealed class InventoryController : Controller
         ViewData["BodyClass"] = "bk-suppliers-page";
         ViewData["Title"] = "Suppliers";
         ViewData["Module"] = "Inventory";
-        ViewData["ModuleSubtitle"] = "Vendor directory — pick these when creating purchase orders, or type a one-off name.";
 
         var nameNorm = model.Name.Trim();
         if (nameNorm.Length > 0 &&
@@ -2069,7 +2061,6 @@ public sealed class InventoryController : Controller
     {
         ViewData["Title"] = "Used devices";
         ViewData["Module"] = "Inventory";
-        ViewData["ModuleSubtitle"] = "Used phones and accessories — searchable in POS via linked catalog SKUs.";
 
         await _usedDeviceCatalog.SyncAllAsync(cancellationToken);
 

@@ -41,10 +41,42 @@
         </div>
     }
 
-    <div class="bk-inv-toolbar bk-card p-3 p-md-4 mb-4 d-flex flex-wrap align-items-center justify-content-between gap-3">
-        <div>
-            <h2 class="h5 fw-bold mb-1">Arrived invoices</h2>
-            <p class="small text-muted mb-0 fw-semibold">Enter the invoice, check it, then accept — stock updates in one step.</p>
+    <div class="bk-inv-toolbar bk-products-toolbar bk-card p-3 p-md-4 mb-4 d-flex flex-wrap align-items-center justify-content-between gap-3">
+        <div class="flex-grow-1 min-w-0">
+            <div class="d-flex flex-wrap align-items-center gap-2 gap-md-3">
+                <p class="small text-muted mb-0 fw-semibold">
+                    <strong>@Model.Orders.Count</strong> @(Model.Orders.Count == 1 ? "invoice" : "invoices")
+                </p>
+                @if (Model.Orders.Count > 0)
+                {
+                    var enteringCount = Model.Orders.Count(o => o.Status == PurchaseOrderStatus.Draft);
+                    var readyCount = Model.Orders.Count(o => o.Status == PurchaseOrderStatus.Open);
+                    var acceptedValue = Model.Orders
+                        .Where(o => o.Status == PurchaseOrderStatus.Received)
+                        .Sum(o => o.LineTotal);
+                    <div class="bk-products-stat" role="status" title="Invoices still being entered.">
+                        <i class="bi bi-pencil-square bk-products-stat-icon" aria-hidden="true"></i>
+                        <div class="bk-products-stat-body">
+                            <span class="bk-products-stat-label">Entering</span>
+                            <span class="bk-products-stat-value font-monospace">@enteringCount.ToString("N0", money)</span>
+                        </div>
+                    </div>
+                    <div class="bk-products-stat" role="status" title="Invoices checked and ready to accept into stock.">
+                        <i class="bi bi-clipboard-check bk-products-stat-icon" aria-hidden="true"></i>
+                        <div class="bk-products-stat-body">
+                            <span class="bk-products-stat-label">Ready to accept</span>
+                            <span class="bk-products-stat-value font-monospace">@readyCount.ToString("N0", money)</span>
+                        </div>
+                    </div>
+                    <div class="bk-products-stat" role="status" title="Line totals of accepted invoices.">
+                        <i class="bi bi-cash-stack bk-products-stat-icon" aria-hidden="true"></i>
+                        <div class="bk-products-stat-body">
+                            <span class="bk-products-stat-label">Accepted value</span>
+                            <span class="bk-products-stat-value font-monospace">@acceptedValue.ToString("C2", money)</span>
+                        </div>
+                    </div>
+                }
+            </div>
         </div>
         <button type="button" class="btn btn-primary fw-semibold px-4" data-bs-toggle="modal" data-bs-target="#bk-create-po-modal">
             <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>New invoice

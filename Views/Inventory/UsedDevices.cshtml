@@ -27,9 +27,8 @@
         </div>
     }
 
-    <div class="bk-inv-toolbar bk-card p-3 p-md-4 mb-4 d-flex flex-wrap align-items-center justify-content-between gap-3">
+    <div class="bk-inv-toolbar bk-products-toolbar bk-card p-3 p-md-4 mb-4 d-flex flex-wrap align-items-center justify-content-between gap-3">
         <div class="flex-grow-1 min-w-0">
-            <h2 class="h5 fw-bold mb-2">Used phones &amp; accessories</h2>
             <div class="d-flex flex-wrap align-items-center gap-2 gap-md-3">
                 <p class="small text-muted mb-0 fw-semibold">
                     <span id="bk-used-devices-count-meta"
@@ -39,10 +38,30 @@
                         <strong>@Model.ActiveCount</strong> active
                     </span>
                 </p>
-                <p class="small text-muted mb-0 fw-semibold">
-                    <strong>@Model.InStockCount</strong> in stock
-                    · retail @Model.InStockRetailValue.ToString("C", money)
-                </p>
+                @if (Model.Devices.Count > 0)
+                {
+                    <div class="bk-products-stat" role="status" title="Used devices currently in stock.">
+                        <i class="bi bi-phone bk-products-stat-icon" aria-hidden="true"></i>
+                        <div class="bk-products-stat-body">
+                            <span class="bk-products-stat-label">In stock</span>
+                            <span class="bk-products-stat-value font-monospace">@Model.InStockCount.ToString("N0", money)</span>
+                        </div>
+                    </div>
+                    <div class="bk-products-stat" role="status" title="Retail value of used devices in stock.">
+                        <i class="bi bi-cash-stack bk-products-stat-icon" aria-hidden="true"></i>
+                        <div class="bk-products-stat-body">
+                            <span class="bk-products-stat-label">Retail value</span>
+                            <span class="bk-products-stat-value font-monospace">@Model.InStockRetailValue.ToString("C2", money)</span>
+                        </div>
+                    </div>
+                    <div class="bk-products-stat" role="status" title="Used devices marked sold.">
+                        <i class="bi bi-bag-check bk-products-stat-icon" aria-hidden="true"></i>
+                        <div class="bk-products-stat-body">
+                            <span class="bk-products-stat-label">Sold</span>
+                            <span class="bk-products-stat-value font-monospace">@Model.SoldCount.ToString("N0", money)</span>
+                        </div>
+                    </div>
+                }
             </div>
         </div>
         <a asp-action="NewUsedDevice" class="btn btn-primary fw-semibold px-4">
