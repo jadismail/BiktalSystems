@@ -50,6 +50,8 @@ public sealed class InventoryMovementsPageViewModel
         Array.Empty<WarehousePickOptionViewModel>();
 
     public CreateInventoryMovementFormModel Form { get; init; } = new();
+
+    public bool OpenCreateModal { get; init; }
 }
 
 public sealed class ProductPickOptionViewModel
@@ -57,6 +59,12 @@ public sealed class ProductPickOptionViewModel
     public Guid Id { get; init; }
 
     public string Label { get; init; } = string.Empty;
+
+    public string Name { get; init; } = string.Empty;
+
+    public string Sku { get; init; } = string.Empty;
+
+    public string? Barcode { get; init; }
 
     public int StockQuantity { get; init; }
 

@@ -6194,6 +6194,7 @@ body.bk-page-inventory .bk-main {
 .bk-warehouses-page .modal-content,
 .bk-po-page .modal-content,
 .bk-po-detail-page .modal-content,
+.bk-returns-page .modal-content,
 .bk-suppliers-page .modal-content,
 .bk-crm .modal-content,
 .bk-delete-supplier-modal {
@@ -6397,8 +6398,10 @@ body.bk-page-inventory .bk-main {
 
 .bk-po-page .modal-content,
 .bk-po-detail-page .modal-content,
+.bk-returns-page .modal-content,
 .bk-po-page .modal-body,
-.bk-po-detail-page .modal-body {
+.bk-po-detail-page .modal-body,
+.bk-returns-page .modal-body {
   overflow: visible;
 }
 

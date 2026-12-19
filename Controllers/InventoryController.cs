@@ -2023,6 +2023,7 @@ public sealed class InventoryController : Controller
     [HttpGet]
     public async Task<IActionResult> Returns(CancellationToken cancellationToken)
     {
+        ViewData["BodyClass"] = "bk-returns-page";
         ViewData["Title"] = "Return";
         ViewData["Module"] = "Inventory";
         ViewData["ModuleSubtitle"] = "Customer returns, supplier returns, and damage write-offs.";
@@ -2037,12 +2038,16 @@ public sealed class InventoryController : Controller
         [Bind(Prefix = "Form")] CreateInventoryMovementFormModel model,
         CancellationToken cancellationToken)
     {
+        ViewData["BodyClass"] = "bk-returns-page";
         ViewData["Title"] = "Return";
         ViewData["Module"] = "Inventory";
         ViewData["ModuleSubtitle"] = "Customer returns, supplier returns, and damage write-offs.";
 
+        async Task<IActionResult> RedisplayAsync() =>
+            View("Movements", await BuildMovementsPageAsync(cancellationToken, model, openCreateModal: true));
+
         if (!ModelState.IsValid)
-            return View("Movements", await BuildMovementsPageAsync(cancellationToken, model));
+            return await RedisplayAsync();
 
         var allowed = new HashSet<InventoryMovementType>
         {
@@ -2058,13 +2063,13 @@ public sealed class InventoryController : Controller
                 model.Type is InventoryMovementType.Transfer
                     ? "Transfers are disabled until per-warehouse stock is implemented. Use Stock adjustments instead."
                     : "Use Purchase orders or POS for purchases and sales. Allowed types: customer return, supplier return, damage.");
-            return View("Movements", await BuildMovementsPageAsync(cancellationToken, model));
+            return await RedisplayAsync();
         }
 
         if (model.UnitCost is < 0)
         {
             ModelState.AddModelError("Form.UnitCost", "Unit cost cannot be negative.");
-            return View("Movements", await BuildMovementsPageAsync(cancellationToken, model));
+            return await RedisplayAsync();
         }
 
         if (model.Type == InventoryMovementType.CustomerReturn)
@@ -2072,13 +2077,13 @@ public sealed class InventoryController : Controller
             if (string.IsNullOrWhiteSpace(model.SourceReference))
             {
                 ModelState.AddModelError("Form.SourceReference", "Enter the original sale number or receipt reference.");
-                return View("Movements", await BuildMovementsPageAsync(cancellationToken, model));
+                return await RedisplayAsync();
             }
 
             if (model.RefundAmount is < 0)
             {
                 ModelState.AddModelError("Form.RefundAmount", "Refund amount cannot be negative.");
-                return View("Movements", await BuildMovementsPageAsync(cancellationToken, model));
+                return await RedisplayAsync();
             }
         }
 
@@ -2087,7 +2092,7 @@ public sealed class InventoryController : Controller
             if (string.IsNullOrWhiteSpace(model.SourceReference))
             {
                 ModelState.AddModelError("Form.SourceReference", "Enter a PO number or supplier reference.");
-                return View("Movements", await BuildMovementsPageAsync(cancellationToken, model));
+                return await RedisplayAsync();
             }
         }
 
@@ -2115,7 +2120,7 @@ public sealed class InventoryController : Controller
         if (!result.Success)
         {
             ModelState.AddModelError(string.Empty, result.Error ?? "Could not record movement.");
-            return View("Movements", await BuildMovementsPageAsync(cancellationToken, model));
+            return await RedisplayAsync();
         }
 
         // When returning to a supplier against a known PO, reduce QuantityReceived so the PO stays accurate.
@@ -2148,9 +2153,18 @@ public sealed class InventoryController : Controller
 
     private async Task<InventoryMovementsPageViewModel> BuildMovementsPageAsync(
         CancellationToken cancellationToken,
-        CreateInventoryMovementFormModel? form)
+        CreateInventoryMovementFormModel? form,
+        bool openCreateModal = false)
     {
+        var returnTypes = new[]
+        {
+            InventoryMovementType.CustomerReturn,
+            InventoryMovementType.SupplierReturn,
+            InventoryMovementType.Damage
+        };
+
         var movements = await _db.InventoryMovements.AsNoTracking()
+            .Where(m => returnTypes.Contains(m.Type))
             .OrderByDescending(m => m.CreatedAtUtc)
             .ThenByDescending(m => m.MovementNumber)
             .Take(80)
@@ -2199,6 +2213,9 @@ public sealed class InventoryController : Controller
             .Select(p => new ProductPickOptionViewModel
             {
                 Id = p.Id,
+                Name = p.Name,
+                Sku = p.Sku,
+                Barcode = p.Barcode,
                 Label = $"{p.Sku} — {p.Name}",
                 StockQuantity = p.StockQuantity,
                 Cost = p.Cost
@@ -2220,7 +2237,8 @@ public sealed class InventoryController : Controller
             RecentMovements = rows,
             Products = products,
             Warehouses = warehouses,
-            Form = form ?? new CreateInventoryMovementFormModel()
+            Form = form ?? new CreateInventoryMovementFormModel(),
+            OpenCreateModal = openCreateModal
         };
     }
 
