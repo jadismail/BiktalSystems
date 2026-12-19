@@ -3,7 +3,7 @@
 @{
     ViewData["Title"] = Model.TicketNumber;
     ViewData["Module"] = "CRM";
-    ViewData["ModuleSubtitle"] = "Support ticket detail.";
+    ViewData["ModuleSubtitle"] = "Complaint detail.";
     var money = CultureInfo.GetCultureInfo("en-US");
 }
 <div class="container pb-5 pt-3 bk-crm">
@@ -11,7 +11,7 @@
 
     <nav class="bk-crm-bc mb-2" aria-label="Breadcrumb">
         <ol class="breadcrumb small mb-0">
-            <li class="breadcrumb-item"><a asp-action="Tickets">Support tickets</a></li>
+            <li class="breadcrumb-item"><a asp-action="Tickets">Complaints</a></li>
             <li class="breadcrumb-item active" aria-current="page">@Model.TicketNumber</li>
         </ol>
     </nav>
@@ -33,7 +33,7 @@
 
     <div class="bk-crm-ticket-head mb-4">
         <div>
-            <p class="small text-uppercase fw-bold text-muted letter-spacing mb-1">Support ticket</p>
+            <p class="small text-uppercase fw-bold text-muted letter-spacing mb-1">Complaint</p>
             <h1 class="bk-crm-ticket-ref mb-2 font-monospace">@Model.TicketNumber</h1>
             <p class="small text-muted mb-0 fw-semibold">
                 Opened @Model.CreatedAtUtc.ToLocalTime().ToString("g", money)

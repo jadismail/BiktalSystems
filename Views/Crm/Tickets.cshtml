@@ -1,8 +1,8 @@
 @model CrmTicketsPageViewModel
 @{
-    ViewData["Title"] = "Support tickets";
+    ViewData["Title"] = "Complaints";
     ViewData["Module"] = "CRM";
-    ViewData["ModuleSubtitle"] = "Complaints and general support separate from repair tickets.";
+    ViewData["ModuleSubtitle"] = "Customer complaints and general support, separate from repair tickets.";
     string StBadge(CrmSupportTicketStatus s) => s switch
     {
         CrmSupportTicketStatus.New => "text-bg-primary",
@@ -34,8 +34,7 @@
     }
 
     <div class="bk-crm-toolbar mb-3">
-        <a asp-action="NewTicket" class="btn btn-primary fw-semibold"><i class="bi bi-plus-lg me-1"></i>New ticket</a>
-        <a asp-action="Index" class="btn btn-outline-secondary btn-sm fw-semibold">CRM home</a>
+        <a asp-action="NewTicket" class="btn btn-primary fw-semibold"><i class="bi bi-plus-lg me-1"></i>New complaint</a>
     </div>
 
     <div class="bk-table-wrap bk-crm-table">

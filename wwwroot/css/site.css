@@ -4217,6 +4217,14 @@ kbd.bk-kbd {
   grid-area: excel;
 }
 
+.bk-inv-nav--no-excel {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+.bk-inv-nav--no-excel .bk-inv-nav__side--end {
+  min-width: 2.15rem;
+}
+
 .bk-inv-nav__title {
   margin: 0;
 }
@@ -4352,6 +4360,17 @@ a.bk-inv-nav__excel.is-active {
       "title excel"
       "bar bar";
     gap: 0.55rem;
+  }
+
+  .bk-inv-nav--no-excel {
+    grid-template-columns: 1fr;
+    grid-template-areas:
+      "title"
+      "bar";
+  }
+
+  .bk-inv-nav--no-excel .bk-inv-nav__side--end {
+    display: none;
   }
 
   .bk-inv-nav__bar {

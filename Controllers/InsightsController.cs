@@ -540,7 +540,7 @@ public sealed class InsightsController : Controller
 
     [HttpGet]
     [Authorize(Roles = AppRoleGroups.Sales)]
-    public IActionResult Customers() => RedirectToActionPermanent("Index", "Crm");
+    public IActionResult Customers() => RedirectToActionPermanent("Customers", "Crm");
 
     [HttpGet]
     [Authorize(Roles = AppRoleGroups.Management)]

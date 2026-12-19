@@ -19,6 +19,10 @@ public sealed class ModuleNavViewModel
 
     public bool ShowInventoryExcel { get; init; }
 
+    public bool UseModuleBar { get; init; }
+
+    public string NavTitle { get; init; } = string.Empty;
+
     public IReadOnlyList<ModuleNavLink> SubLinks { get; init; } = [];
 }
 
@@ -53,23 +57,23 @@ public sealed class ModuleNavViewComponent : ViewComponent
             ],
             ["Crm"] =
             [
-                new("Overview", "Index"),
-                new("Customers", "Customers"),
-                new("Debits", "Index", "Installments"),
-                new("Loyalty", "Loyalty"),
-                new("Campaigns", "Campaigns"),
-                new("Support tickets", "Tickets"),
-                new("New ticket", "NewTicket")
+                new("Customer", "Customers", Children:
+                [
+                    new("All customers", "Customers"),
+                    new("Debits", "Index", "Installments")
+                ]),
+                new("Complaints", "Tickets"),
+                new("Loyalty Program", "Loyalty")
             ],
             ["Installments"] =
             [
-                new("Overview", "Index", "Crm"),
-                new("Customers", "Customers", "Crm"),
-                new("Debits", "Index", "Installments"),
-                new("New debit", "New", "Installments"),
-                new("Loyalty", "Loyalty", "Crm"),
-                new("Campaigns", "Campaigns", "Crm"),
-                new("Support tickets", "Tickets", "Crm")
+                new("Customer", "Customers", "Crm", Children:
+                [
+                    new("All customers", "Customers", "Crm"),
+                    new("Debits", "Index", "Installments")
+                ]),
+                new("Complaints", "Tickets", "Crm"),
+                new("Loyalty Program", "Loyalty", "Crm")
             ],
             ["Operations"] =
             [
@@ -156,6 +160,8 @@ public sealed class ModuleNavViewComponent : ViewComponent
 
         var action = ViewContext.RouteData.Values["action"]?.ToString() ?? "Index";
         var isInventory = string.Equals(controller, "Inventory", StringComparison.OrdinalIgnoreCase);
+        var isCrm = string.Equals(controller, "Crm", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(controller, "Installments", StringComparison.OrdinalIgnoreCase);
         IReadOnlyList<ModuleNavLink> sub = [];
         if (isInventory)
         {
@@ -178,6 +184,8 @@ public sealed class ModuleNavViewComponent : ViewComponent
             ActiveAction = action,
             Links = visible,
             ShowInventoryExcel = isInventory,
+            UseModuleBar = isInventory || isCrm,
+            NavTitle = isInventory ? "Inventory" : isCrm ? "CRM" : string.Empty,
             SubLinks = sub
         };
 

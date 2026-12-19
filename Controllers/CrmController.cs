@@ -22,35 +22,9 @@ public sealed class CrmController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> Index(CancellationToken cancellationToken)
+    public IActionResult Index()
     {
-        var activeCustomers = await _db.CrmCustomers.AsNoTracking()
-            .CountAsync(c => c.IsActive, cancellationToken);
-
-        var openTickets = await _db.CrmSupportTickets.AsNoTracking()
-            .CountAsync(t => t.Status != CrmSupportTicketStatus.Resolved && t.Status != CrmSupportTicketStatus.Closed, cancellationToken);
-
-        var activeCampaigns = await _db.CrmCampaigns.AsNoTracking()
-            .CountAsync(c => c.Status == CrmCampaignStatus.Active, cancellationToken);
-
-        var totalPoints = await _db.CrmCustomers.AsNoTracking()
-            .Where(c => c.IsActive)
-            .SumAsync(c => (int?)c.LoyaltyPoints, cancellationToken) ?? 0;
-
-        var activePlans = await _db.CustomerInstallmentPlans.AsNoTracking()
-            .Where(p => p.Status == InstallmentPlanStatus.Active)
-            .Select(p => new { p.TotalAmount, p.AmountPaid })
-            .ToListAsync(cancellationToken);
-
-        return View(new CrmIndexViewModel
-        {
-            ActiveCustomerCount = activeCustomers,
-            OpenSupportTicketCount = openTickets,
-            ActiveCampaignCount = activeCampaigns,
-            TotalLoyaltyPointsOutstanding = totalPoints,
-            ActiveInstallmentPlanCount = activePlans.Count,
-            InstallmentOutstanding = activePlans.Sum(p => p.TotalAmount - p.AmountPaid)
-        });
+        return RedirectToAction(nameof(Customers));
     }
 
     [HttpGet]
@@ -215,9 +189,9 @@ public sealed class CrmController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> Campaigns(CancellationToken cancellationToken)
+    public IActionResult Campaigns()
     {
-        return View(await BuildCampaignsPageAsync(cancellationToken, null));
+        return RedirectToAction(nameof(Customers));
     }
 
     [HttpPost]
