@@ -23,7 +23,7 @@
     <div class="bk-inv-toolbar bk-card p-3 p-md-4 mb-4 d-flex flex-wrap align-items-center justify-content-between gap-3">
         <div>
             <h2 class="h5 fw-bold mb-1">Supplier directory</h2>
-            <p class="small text-muted mb-0 fw-semibold">@Model.Suppliers.Count @(Model.Suppliers.Count == 1 ? "supplier" : "suppliers") · used when creating <a asp-action="PurchaseOrders" class="fw-semibold">purchase orders</a>. AP balances can tie in later.</p>
+            <p class="small text-muted mb-0 fw-semibold">@Model.Suppliers.Count @(Model.Suppliers.Count == 1 ? "supplier" : "suppliers") · pick these when entering an <a asp-action="PurchaseOrders" class="fw-semibold">invoice</a>.</p>
         </div>
         <button type="button" class="btn btn-primary fw-semibold px-4" data-bs-toggle="modal" data-bs-target="#bk-add-supplier-modal">
             <i class="bi bi-person-plus me-1" aria-hidden="true"></i>Add supplier
@@ -98,21 +98,12 @@
                                     }
                                 </td>
                                 <td class="text-end">
-                                    @if (row.PurchaseOrderCount > 0)
-                                    {
-                                        <button type="button" class="btn btn-sm btn-outline-secondary" disabled title="Remove PO links to this supplier first.">
+                                    <form asp-action="DeleteSupplier" method="post" class="d-inline" onsubmit="return confirm('Delete this supplier? Closed POs keep the name; draft/open POs block delete.');">
+                                        <input type="hidden" name="id" value="@row.Id" />
+                                        <button type="submit" class="btn btn-sm btn-outline-danger" title="Delete supplier (blocked if draft/open POs exist)">
                                             <i class="bi bi-trash3" aria-hidden="true"></i>
                                         </button>
-                                    }
-                                    else
-                                    {
-                                        <form asp-action="DeleteSupplier" method="post" class="d-inline" onsubmit="return confirm('Delete this supplier? This cannot be undone.');">
-                                            <input type="hidden" name="id" value="@row.Id" />
-                                            <button type="submit" class="btn btn-sm btn-outline-danger" title="Delete supplier">
-                                                <i class="bi bi-trash3" aria-hidden="true"></i>
-                                            </button>
-                                        </form>
-                                    }
+                                    </form>
                                 </td>
                             </tr>
                         }

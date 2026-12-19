@@ -9,6 +9,12 @@ public sealed class ProductsPageViewModel
     /// <summary>Average markup-on-cost % across products with cost &gt; 0; null when none qualify.</summary>
     public decimal? AverageMarginPercent { get; init; }
 
+    /// <summary>On-hand inventory valued at cost: Σ cost × stock.</summary>
+    public decimal TotalCostValue { get; init; }
+
+    /// <summary>On-hand inventory valued at selling price: Σ price × stock.</summary>
+    public decimal TotalSalesValue { get; init; }
+
     /// <summary>Ordered rows from <see cref="CatalogCategory"/> — only these names may be chosen for new products.</summary>
     public IReadOnlyList<CatalogCategory> CategoryOptions { get; init; } = Array.Empty<CatalogCategory>();
 

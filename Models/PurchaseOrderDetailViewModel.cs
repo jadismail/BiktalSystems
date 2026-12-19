@@ -41,8 +41,8 @@ public sealed class AddPurchaseOrderLineFormModel : IValidatableObject
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
-        if (UnitCost < 0m || UnitCost > MaxMoney)
-            yield return new ValidationResult($"Unit cost must be between 0 and {MaxMoney:N2}.", new[] { nameof(UnitCost) });
+        if (UnitCost < 0.01m || UnitCost > MaxMoney)
+            yield return new ValidationResult($"Unit cost must be between 0.01 and {MaxMoney:N2}.", new[] { nameof(UnitCost) });
     }
 }
 

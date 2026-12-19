@@ -3,7 +3,11 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Biktal.WebMVC.ViewComponents;
 
-public sealed record ModuleNavLink(string Label, string Action, string? Controller = null);
+public sealed record ModuleNavLink(
+    string Label,
+    string Action,
+    string? Controller = null,
+    IReadOnlyList<ModuleNavLink>? Children = null);
 
 public sealed class ModuleNavViewModel
 {
@@ -12,25 +16,34 @@ public sealed class ModuleNavViewModel
     public required string ActiveAction { get; init; }
 
     public required IReadOnlyList<ModuleNavLink> Links { get; init; }
+
+    public bool ShowInventoryExcel { get; init; }
+
+    public IReadOnlyList<ModuleNavLink> SubLinks { get; init; } = [];
 }
 
 public sealed class ModuleNavViewComponent : ViewComponent
 {
+    private static readonly HashSet<string> ProductActions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Products", "UsedDevices", "NewUsedDevice", "EditUsedDevice", "UsedDevice",
+        "SaveUsedDevice", "Categories", "Brands", "Import"
+    };
+
+    private static readonly HashSet<string> PurchaseActions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "PurchaseOrders", "PurchaseOrderDetail", "SupplierNotes", "Suppliers"
+    };
+
     private static readonly Dictionary<string, ModuleNavLink[]> Map =
         new(StringComparer.OrdinalIgnoreCase)
         {
             ["Inventory"] =
             [
                 new("Products", "Products"),
-                new("Used devices", "UsedDevices"),
-                new("Import Excel", "Import"),
-                new("Categories", "Categories"),
-                new("Brands", "Brands"),
-                new("Stock", "Stock"),
-                new("Movements", "Movements"),
-                new("Warehouses", "Warehouses"),
                 new("Purchase orders", "PurchaseOrders"),
-                new("Suppliers", "Suppliers")
+                new("Return", "Returns"),
+                new("Stock", "Stock")
             ],
             ["Repairs"] =
             [
@@ -110,6 +123,21 @@ public sealed class ModuleNavViewComponent : ViewComponent
             ]
         };
 
+    private static readonly ModuleNavLink[] ProductSubLinks =
+    [
+        new("All products", "Products"),
+        new("Used devices", "UsedDevices"),
+        new("Categories", "Categories"),
+        new("Brands", "Brands")
+    ];
+
+    private static readonly ModuleNavLink[] PurchaseSubLinks =
+    [
+        new("Invoice entry", "PurchaseOrders"),
+        new("Supplier notes", "SupplierNotes"),
+        new("Suppliers", "Suppliers")
+    ];
+
     public IViewComponentResult Invoke()
     {
         var controller = ViewContext.RouteData.Values["controller"]?.ToString() ?? "";
@@ -128,11 +156,30 @@ public sealed class ModuleNavViewComponent : ViewComponent
             return Content(string.Empty);
 
         var action = ViewContext.RouteData.Values["action"]?.ToString() ?? "Index";
+        var isInventory = string.Equals(controller, "Inventory", StringComparison.OrdinalIgnoreCase);
+        IReadOnlyList<ModuleNavLink> sub = [];
+        if (isInventory)
+        {
+            visible = visible.Select(link => link.Action switch
+            {
+                "Products" => link with { Children = ProductSubLinks },
+                "PurchaseOrders" => link with { Children = PurchaseSubLinks },
+                _ => link
+            }).ToArray();
+
+            if (ProductActions.Contains(action))
+                sub = ProductSubLinks;
+            else if (PurchaseActions.Contains(action))
+                sub = PurchaseSubLinks;
+        }
+
         var vm = new ModuleNavViewModel
         {
             Controller = controller,
             ActiveAction = action,
-            Links = visible
+            Links = visible,
+            ShowInventoryExcel = isInventory,
+            SubLinks = sub
         };
 
         return View(vm);

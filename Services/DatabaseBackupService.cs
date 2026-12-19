@@ -327,10 +327,8 @@ public sealed class DatabaseBackupService
 
     private string ResolveDirectory()
     {
-        var preferred = string.IsNullOrWhiteSpace(_options.Directory)
-            ? @"C:\iShopBackups"
-            : Path.GetFullPath(_options.Directory);
         var fallback = Path.Combine(_environment.ContentRootPath, "App_Data", "Backups");
+        var preferred = ResolvePreferredDirectory() ?? fallback;
 
         foreach (var directory in new[] { preferred, fallback }.Distinct(StringComparer.OrdinalIgnoreCase))
         {
@@ -349,6 +347,28 @@ public sealed class DatabaseBackupService
         }
 
         throw new IOException($"Could not write backups to {preferred} or {fallback}.");
+    }
+
+    private string? ResolvePreferredDirectory()
+    {
+        if (!string.IsNullOrWhiteSpace(_options.Directory))
+        {
+            // Windows-style paths like C:\... are relative on macOS/Linux and would
+            // create a folder inside the project that breaks MSBuild globs (MSB3552).
+            if (!OperatingSystem.IsWindows()
+                && Path.IsPathRooted(_options.Directory) == false
+                && _options.Directory.Contains(':'))
+            {
+                _logger.LogWarning(
+                    "Backup Directory {Directory} looks Windows-only; using App_Data/Backups instead.",
+                    _options.Directory);
+                return null;
+            }
+
+            return Path.GetFullPath(_options.Directory);
+        }
+
+        return OperatingSystem.IsWindows() ? @"C:\iShopBackups" : null;
     }
 
     private string ResolvePgDumpPath()

@@ -3,13 +3,12 @@
 @using Biktal.Domain.Inventory
 @using Microsoft.AspNetCore.Mvc.Rendering
 @{
-    ViewData["Title"] = "Inventory movements";
+    ViewData["Title"] = "Return";
     var money = CultureInfo.GetCultureInfo("en-US");
     var movementTypes = new[]
     {
         InventoryMovementType.CustomerReturn,
         InventoryMovementType.SupplierReturn,
-        InventoryMovementType.Transfer,
         InventoryMovementType.Damage
     };
 }
@@ -20,129 +19,124 @@
 
     @if (TempData["MovementMessage"] is string okMsg)
     {
-        <div class="alert alert-success border-0 shadow-sm mb-4">@okMsg</div>
+        <div class="alert alert-success border-0 shadow-sm d-flex align-items-start gap-2 mb-4" role="status">
+            <i class="bi bi-check-circle-fill flex-shrink-0 mt-1" aria-hidden="true"></i>
+            <div>@okMsg</div>
+        </div>
     }
 
     <div class="row g-4">
-        <div class="col-lg-5">
-            <div class="bk-card p-4 h-100">
-                <h2 class="h6 fw-bold mb-2">Record movement</h2>
-                <p class="small text-muted fw-semibold mb-3">
-                    Purchases use <a asp-action="PurchaseOrders">PO receive</a>; sales use <a asp-controller="Pos" asp-action="Index">POS</a>.
-                    Other types post GL journals automatically (transfers are audit-only).
+        <div class="col-lg-4">
+            <div class="bk-card p-4">
+                <h2 class="h6 fw-bold mb-1">Record return</h2>
+                <p class="small text-muted mb-3">
+                    Customer or supplier return, or a damage write-off.
                 </p>
-                <form asp-action="CreateMovement" method="post">
+                <form asp-action="CreateMovement" method="post" class="bk-mov-form">
                     @Html.AntiForgeryToken()
-                    <div asp-validation-summary="ModelOnly" class="text-danger small fw-semibold mb-3"></div>
+                    <div asp-validation-summary="All" class="text-danger small fw-semibold mb-3"></div>
 
                     <div class="mb-3">
-                        <label asp-for="Form.Type" class="form-label small fw-bold"></label>
+                        <label asp-for="Form.Type" class="form-label small fw-semibold"></label>
                         <select asp-for="Form.Type" class="form-select" asp-items="@(movementTypes.Select(t => new SelectListItem(InventoryMovementLabels.For(t), ((int)t).ToString())))"></select>
                     </div>
                     <div class="mb-3">
-                        <label asp-for="Form.CatalogProductId" class="form-label small fw-bold"></label>
+                        <label asp-for="Form.CatalogProductId" class="form-label small fw-semibold"></label>
                         <select asp-for="Form.CatalogProductId" class="form-select" required>
-                            <option value="">— Select product —</option>
+                            <option value="">Select product…</option>
                             @foreach (var p in Model.Products)
                             {
                                 <option value="@p.Id" selected="@(Model.Form.CatalogProductId == p.Id)">
-                                    @p.Label (stock @p.StockQuantity.ToString("N0", money), cost @p.Cost.ToString("C", money))
+                                    @p.Label · @p.StockQuantity.ToString("N0", money) on hand
                                 </option>
                             }
                         </select>
                         <span asp-validation-for="Form.CatalogProductId" class="text-danger small"></span>
                     </div>
-                    <div class="mb-3">
-                        <label asp-for="Form.Quantity" class="form-label small fw-bold"></label>
-                        <input asp-for="Form.Quantity" class="form-control" type="number" min="1" />
-                        <span asp-validation-for="Form.Quantity" class="text-danger small"></span>
-                    </div>
-                    <div class="mb-3">
-                        <label asp-for="Form.UnitCost" class="form-label small fw-bold"></label>
-                        <input asp-for="Form.UnitCost" class="form-control text-end font-monospace" inputmode="decimal" placeholder="Defaults to product cost" />
-                    </div>
-                    <div class="mb-3" id="bk-mov-refund-wrap">
-                        <label asp-for="Form.RefundAmount" class="form-label small fw-bold"></label>
-                        <input asp-for="Form.RefundAmount" class="form-control text-end font-monospace" inputmode="decimal" />
-                        <p class="form-text small mb-0">Optional cash refund (Dr Sales, Cr Cash).</p>
-                    </div>
-                    <div class="mb-3" id="bk-mov-supplier-wrap">
-                        <label asp-for="Form.SourceReference" class="form-label small fw-bold"></label>
-                        <input asp-for="Form.SourceReference" class="form-control" placeholder="PO or supplier ref" />
-                    </div>
-                    <div class="row g-2 mb-3" id="bk-mov-warehouse-wrap">
-                        <div class="col-6">
-                            <label asp-for="Form.FromWarehouseId" class="form-label small fw-bold"></label>
-                            <select asp-for="Form.FromWarehouseId" class="form-select">
-                                <option value="">—</option>
-                                @foreach (var w in Model.Warehouses)
-                                {
-                                    <option value="@w.Id">@w.Label</option>
-                                }
-                            </select>
+                    <div class="row g-2 mb-3">
+                        <div class="col-5">
+                            <label asp-for="Form.Quantity" class="form-label small fw-semibold"></label>
+                            <input asp-for="Form.Quantity" class="form-control" type="number" min="1" />
+                            <span asp-validation-for="Form.Quantity" class="text-danger small"></span>
                         </div>
-                        <div class="col-6">
-                            <label asp-for="Form.ToWarehouseId" class="form-label small fw-bold"></label>
-                            <select asp-for="Form.ToWarehouseId" class="form-select">
-                                <option value="">—</option>
-                                @foreach (var w in Model.Warehouses)
-                                {
-                                    <option value="@w.Id">@w.Label</option>
-                                }
-                            </select>
+                        <div class="col-7">
+                            <label asp-for="Form.UnitCost" class="form-label small fw-semibold"></label>
+                            <input asp-for="Form.UnitCost" class="form-control text-end font-monospace" inputmode="decimal" placeholder="Product cost" />
+                            <span asp-validation-for="Form.UnitCost" class="text-danger small"></span>
                         </div>
                     </div>
-                    <div class="mb-3">
-                        <label asp-for="Form.Notes" class="form-label small fw-bold"></label>
-                        <textarea asp-for="Form.Notes" class="form-control" rows="2"></textarea>
+                    <div class="mb-3" id="bk-mov-ref-wrap">
+                        <label asp-for="Form.SourceReference" class="form-label small fw-semibold" id="bk-mov-ref-label">Reference</label>
+                        <input asp-for="Form.SourceReference" class="form-control" id="bk-mov-ref-input" placeholder="Sale # or PO #" />
+                        <span asp-validation-for="Form.SourceReference" class="text-danger small"></span>
                     </div>
-                    <button type="submit" class="btn btn-primary fw-semibold w-100">Post movement</button>
+                    <div class="mb-3 d-none" id="bk-mov-refund-wrap">
+                        <label asp-for="Form.RefundAmount" class="form-label small fw-semibold"></label>
+                        <input asp-for="Form.RefundAmount" class="form-control text-end font-monospace" inputmode="decimal" placeholder="Optional" />
+                        <span asp-validation-for="Form.RefundAmount" class="text-danger small"></span>
+                    </div>
+                    <div class="mb-3">
+                        <label asp-for="Form.Notes" class="form-label small fw-semibold"></label>
+                        <textarea asp-for="Form.Notes" class="form-control" rows="2" placeholder="Optional"></textarea>
+                    </div>
+                    <button type="submit" class="btn btn-primary fw-semibold w-100">Post</button>
                 </form>
             </div>
         </div>
-        <div class="col-lg-7">
+        <div class="col-lg-8">
             <div class="bk-card p-4">
-                <h2 class="h6 fw-bold mb-3">Recent movements</h2>
+                <h2 class="h6 fw-bold mb-3">Recent</h2>
                 <div class="table-responsive">
-                    <table class="table table-sm table-hover align-middle mb-0">
+                    <table class="table table-sm table-hover align-middle mb-0 bk-mov-table">
                         <thead class="table-light">
                             <tr>
                                 <th>When</th>
                                 <th>Type</th>
                                 <th>Product</th>
-                                <th class="text-end">Qty Δ</th>
-                                <th class="text-end">Cost</th>
+                                <th class="text-end">Δ</th>
+                                <th class="text-end">Value</th>
                                 <th>GL</th>
                             </tr>
                         </thead>
                         <tbody>
                             @if (Model.RecentMovements.Count == 0)
                             {
-                                <tr><td colspan="6" class="text-muted small">No movements yet.</td></tr>
+                                <tr><td colspan="6" class="text-muted small py-4 text-center">No movements yet.</td></tr>
                             }
                             else
                             {
                                 foreach (var m in Model.RecentMovements)
                                 {
+                                    var signedCost = m.QuantityDelta == 0 ? 0m : (m.QuantityDelta > 0 ? m.TotalCost : -m.TotalCost);
                                     <tr>
-                                        <td class="text-nowrap small text-muted">@m.CreatedAtUtc.LocalDateTime.ToString("yyyy-MM-dd HH:mm")</td>
+                                        <td class="text-nowrap small text-muted">@m.CreatedAtUtc.ToLocalTime().ToString("MM-dd HH:mm")</td>
                                         <td class="small fw-semibold">@m.TypeLabel</td>
                                         <td class="small">
                                             <div class="fw-semibold">@m.ProductName</div>
-                                            <div class="text-muted">@m.MovementNumber</div>
+                                            <div class="text-muted">
+                                                @m.MovementNumber
+                                                @if (!string.IsNullOrWhiteSpace(m.SourceReference))
+                                                {
+                                                    <span>· @m.SourceReference</span>
+                                                }
+                                            </div>
                                         </td>
                                         <td class="text-end font-monospace @(m.QuantityDelta > 0 ? "text-success" : m.QuantityDelta < 0 ? "text-danger" : "")">
                                             @(m.QuantityDelta > 0 ? "+" : "")@m.QuantityDelta.ToString("N0", money)
                                         </td>
-                                        <td class="text-end font-monospace">@m.TotalCost.ToString("C", money)</td>
+                                        <td class="text-end font-monospace small">@signedCost.ToString("C", money)</td>
                                         <td class="small">
                                             @if (!string.IsNullOrEmpty(m.JournalReference))
                                             {
-                                                <span class="fw-semibold">@m.JournalReference</span>
+                                                <span class="text-muted">@m.JournalReference</span>
                                             }
                                             else if (!string.IsNullOrEmpty(m.GlSkipReason))
                                             {
-                                                <span class="text-muted" title="@m.GlSkipReason">—</span>
+                                                <span class="text-warning" title="@m.GlSkipReason">—</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="text-muted">—</span>
                                             }
                                         </td>
                                     </tr>
@@ -151,19 +145,6 @@
                         </tbody>
                     </table>
                 </div>
-            </div>
-
-            <div class="bk-card p-4 mt-3 small text-muted">
-                <p class="fw-bold text-body mb-2">GL patterns</p>
-                <ul class="mb-0 ps-3">
-                    <li><strong>Buy (PO)</strong> — Dr Inventory, Cr AP</li>
-                    <li><strong>Sell (POS)</strong> — Dr Cash, Cr Sales (+ tax); Dr COGS, Cr Inventory</li>
-                    <li><strong>Customer return</strong> — Dr Inventory, Cr COGS (+ refund lines if entered)</li>
-                    <li><strong>Supplier return</strong> — Dr AP, Cr Inventory</li>
-                    <li><strong>Transfer</strong> — movement log only (total inventory unchanged)</li>
-                    <li><strong>Damage</strong> — Dr Shrinkage (6500), Cr Inventory</li>
-                    <li><strong>Stock count (Stock page)</strong> — Dr/Cr Inventory vs 3900 / 6500</li>
-                </ul>
             </div>
         </div>
     </div>
@@ -175,17 +156,24 @@
         (function () {
             const typeSel = document.getElementById("Form_Type");
             const refund = document.getElementById("bk-mov-refund-wrap");
-            const supplier = document.getElementById("bk-mov-supplier-wrap");
-            const wh = document.getElementById("bk-mov-warehouse-wrap");
+            const refWrap = document.getElementById("bk-mov-ref-wrap");
+            const refLabel = document.getElementById("bk-mov-ref-label");
+            const refInput = document.getElementById("bk-mov-ref-input");
             if (!typeSel) return;
             const customerReturn = "@((int)InventoryMovementType.CustomerReturn)";
             const supplierReturn = "@((int)InventoryMovementType.SupplierReturn)";
-            const transfer = "@((int)InventoryMovementType.Transfer)";
             function sync() {
                 const v = typeSel.value;
+                const needsRef = v === customerReturn || v === supplierReturn;
                 refund?.classList.toggle("d-none", v !== customerReturn);
-                supplier?.classList.toggle("d-none", v !== supplierReturn);
-                wh?.classList.toggle("d-none", v !== transfer);
+                refWrap?.classList.toggle("d-none", !needsRef);
+                if (v === customerReturn) {
+                    if (refLabel) refLabel.textContent = "Sale number";
+                    if (refInput) refInput.placeholder = "Original sale #";
+                } else if (v === supplierReturn) {
+                    if (refLabel) refLabel.textContent = "PO number";
+                    if (refInput) refInput.placeholder = "PO-…";
+                }
             }
             typeSel.addEventListener("change", sync);
             sync();

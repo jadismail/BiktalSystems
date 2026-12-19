@@ -1,9 +1,11 @@
 @{
     var module = ViewData["Module"] as string;
     var subtitle = ViewData["ModuleSubtitle"] as string;
+    var controller = ViewContext.RouteData.Values["controller"]?.ToString();
+    var hideModuleBadge = string.Equals(controller, "Inventory", StringComparison.OrdinalIgnoreCase);
 }
 <div class="bk-module-head mb-4">
-    @if (!string.IsNullOrWhiteSpace(module))
+    @if (!hideModuleBadge && !string.IsNullOrWhiteSpace(module))
     {
         <p class="bk-landing-badge">@module</p>
     }

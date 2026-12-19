@@ -17,14 +17,14 @@
         <article class="bk-reports-kpi bk-reports-kpi--sm">
             <div class="bk-reports-kpi-label">Open orders</div>
             <div class="bk-reports-kpi-value bk-reports-kpi-value--sm">@Model.OpenCount.ToString("N0", n)</div>
-            <div class="bk-reports-kpi-hint">@Model.DraftCount drafts</div>
+            <div class="bk-reports-kpi-hint">@Model.DraftCount drafts (separate)</div>
         </article>
         <article class="bk-reports-kpi bk-reports-kpi--sm">
-            <div class="bk-reports-kpi-label">Open order value</div>
+            <div class="bk-reports-kpi-label">Open remaining value</div>
             <div class="bk-reports-kpi-value bk-reports-kpi-value--sm">@Model.OpenOrderValue.ToString("C0", money)</div>
         </article>
         <article class="bk-reports-kpi bk-reports-kpi--sm">
-            <div class="bk-reports-kpi-label">Received MTD</div>
+            <div class="bk-reports-kpi-label">POs with receipts MTD</div>
             <div class="bk-reports-kpi-value bk-reports-kpi-value--sm">@Model.ReceivedMtdCount.ToString("N0", n)</div>
         </article>
     </section>

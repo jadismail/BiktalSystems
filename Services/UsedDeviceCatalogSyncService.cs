@@ -1,4 +1,5 @@
 using Biktal.Domain.Inventory;
+using Biktal.Infrastructure.Inventory;
 using Biktal.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -6,16 +7,23 @@ namespace Biktal.WebMVC.Services;
 
 /// <summary>
 /// Keeps used-device JSON records linked to catalog SKUs so POS can search and sell them.
+/// Stock is set only when creating a product; later sync never overwrites on-hand qty
+/// (POS sales / movements own the ledger).
 /// </summary>
 public sealed class UsedDeviceCatalogSyncService
 {
     private readonly ApplicationDbContext _db;
     private readonly UsedDeviceStore _usedDevices;
+    private readonly InventoryMovementService _movements;
 
-    public UsedDeviceCatalogSyncService(ApplicationDbContext db, UsedDeviceStore usedDevices)
+    public UsedDeviceCatalogSyncService(
+        ApplicationDbContext db,
+        UsedDeviceStore usedDevices,
+        InventoryMovementService movements)
     {
         _db = db;
         _usedDevices = usedDevices;
+        _movements = movements;
     }
 
     public async Task SyncAllAsync(CancellationToken cancellationToken = default)
@@ -57,13 +65,15 @@ public sealed class UsedDeviceCatalogSyncService
 
         var sku = BuildSku(device.Barcode);
         var catalogName = BuildCatalogName(device);
-        var stock = device.Status == UsedDeviceStatus.Sold ? 0 : 1;
         var cost = device.Cost ?? 0m;
 
         if (product is null)
         {
             if (await _db.CatalogProducts.AnyAsync(p => p.Sku.ToUpper() == sku.ToUpperInvariant(), cancellationToken))
                 sku = $"{sku}-{device.Id.ToString("N")[..6].ToUpperInvariant()}";
+
+            // Opening stock only on create — sold devices start at 0.
+            var openingStock = device.Status == UsedDeviceStatus.Sold ? 0 : 1;
 
             product = new CatalogProduct
             {
@@ -75,13 +85,14 @@ public sealed class UsedDeviceCatalogSyncService
                 Barcode = device.Barcode,
                 Cost = cost,
                 Price = device.Price,
-                StockQuantity = stock,
+                StockQuantity = openingStock,
                 CreatedAtUtc = DateTimeOffset.UtcNow
             };
             _db.CatalogProducts.Add(product);
         }
         else
         {
+            // Never reset StockQuantity on sync — sales/movements own it.
             product.Sku = sku;
             product.Name = catalogName;
             product.Category = categoryName;
@@ -89,7 +100,6 @@ public sealed class UsedDeviceCatalogSyncService
             product.Barcode = device.Barcode;
             product.Cost = cost;
             product.Price = device.Price;
-            product.StockQuantity = stock;
             product.ModifiedAtUtc = DateTimeOffset.UtcNow;
         }
 
@@ -109,10 +119,30 @@ public sealed class UsedDeviceCatalogSyncService
         var poLineCount = await _db.PurchaseOrderLines.CountAsync(l => l.CatalogProductId == productId, cancellationToken);
         if (poLineCount > 0)
         {
-            product.StockQuantity = 0;
-            product.Barcode = null;
-            product.ModifiedAtUtc = DateTimeOffset.UtcNow;
-            await _db.SaveChangesAsync(cancellationToken);
+            if (product.StockQuantity != 0)
+            {
+                var previous = product.StockQuantity;
+                var adj = await _movements.RecordAdjustmentAsync(
+                    productId,
+                    previous,
+                    0,
+                    "Used device unlinked (PO history retained)",
+                    cancellationToken);
+                if (!adj.Success)
+                {
+                    product.StockQuantity = 0;
+                    product.ModifiedAtUtc = DateTimeOffset.UtcNow;
+                }
+            }
+
+            product = await _db.CatalogProducts.FirstOrDefaultAsync(p => p.Id == productId, cancellationToken);
+            if (product is not null)
+            {
+                product.Barcode = null;
+                product.ModifiedAtUtc = DateTimeOffset.UtcNow;
+                await _db.SaveChangesAsync(cancellationToken);
+            }
+
             return;
         }
 

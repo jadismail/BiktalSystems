@@ -5,7 +5,17 @@
     var money = CultureInfo.GetCultureInfo("en-US");
     var isDraft = Model.Status == PurchaseOrderStatus.Draft;
     var isOpen = Model.Status == PurchaseOrderStatus.Open;
+    var canEdit = isDraft;
+    var canAccept = (isDraft || isOpen) && Model.Lines.Count > 0;
     var isClosed = Model.Status is PurchaseOrderStatus.Received or PurchaseOrderStatus.Cancelled;
+    string StatusLabel(PurchaseOrderStatus s) => s switch
+    {
+        PurchaseOrderStatus.Draft => "Entering",
+        PurchaseOrderStatus.Open => "Ready to accept",
+        PurchaseOrderStatus.Received => "Accepted",
+        PurchaseOrderStatus.Cancelled => "Cancelled",
+        _ => s.ToString()
+    };
     string StatusBadgeClass(PurchaseOrderStatus s) => s switch
     {
         PurchaseOrderStatus.Draft => "text-bg-secondary",
@@ -19,64 +29,57 @@
 <div class="container pb-5 pt-3 bk-po-detail-page">
     @await Component.InvokeAsync("ModuleNav")
 
-    <nav class="mb-2" aria-label="Breadcrumb">
+    <nav class="mb-3" aria-label="Breadcrumb">
         <ol class="breadcrumb small mb-0">
-            <li class="breadcrumb-item"><a asp-action="PurchaseOrders">Purchase orders</a></li>
+            <li class="breadcrumb-item"><a asp-action="PurchaseOrders">Invoice entry</a></li>
             <li class="breadcrumb-item active" aria-current="page">@Model.PoNumber</li>
         </ol>
     </nav>
 
-    <div class="bk-module-head mb-4">
-        <p class="bk-landing-badge">Inventory</p>
-        <h1 class="h2 fw-bold bk-hero-title mb-1">@Model.PoNumber</h1>
-        <p class="text-muted mb-0 fw-semibold small">
-            @Model.SupplierName
-            @if (Model.UsesDirectorySupplier)
-            {
-                <span class="badge rounded-pill text-bg-light border ms-1">Directory@(string.IsNullOrEmpty(Model.SupplierDirectoryCode) ? "" : $" · {Model.SupplierDirectoryCode}")</span>
-            }
-            · <span class="badge rounded-pill @StatusBadgeClass(Model.Status)">@Model.Status</span>
-        </p>
+    <div class="bk-module-head mb-3">
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+            <h1 class="h2 fw-bold bk-hero-title mb-0">@Model.PoNumber</h1>
+            <span class="badge rounded-pill @StatusBadgeClass(Model.Status)">@StatusLabel(Model.Status)</span>
+        </div>
+        <p class="text-muted mb-0 fw-semibold small">@Model.SupplierName</p>
     </div>
 
     @if (TempData["PoMessage"] is string okMsg)
     {
-        <div class="alert alert-success border-0 shadow-sm d-flex align-items-start gap-2 mb-4" role="status">
+        <div class="alert alert-success border-0 shadow-sm d-flex align-items-start gap-2 mb-3" role="status">
             <i class="bi bi-check-circle-fill flex-shrink-0 mt-1" aria-hidden="true"></i>
             <div>@okMsg</div>
         </div>
     }
     @if (TempData["PoError"] is string errMsg)
     {
-        <div class="alert alert-warning border-0 shadow-sm d-flex align-items-start gap-2 mb-4" role="alert">
+        <div class="alert alert-warning border-0 shadow-sm d-flex align-items-start gap-2 mb-3" role="alert">
             <i class="bi bi-exclamation-triangle-fill flex-shrink-0 mt-1" aria-hidden="true"></i>
             <div>@errMsg</div>
         </div>
     }
 
-    <div class="bk-inv-toolbar bk-card p-3 p-md-4 mb-4 d-flex flex-wrap align-items-center justify-content-between gap-3">
+    <div class="bk-inv-toolbar bk-card p-3 mb-3 d-flex flex-wrap align-items-center justify-content-between gap-3">
         <div class="small text-muted fw-semibold">
-            <span class="me-3"><i class="bi bi-calendar3 me-1" aria-hidden="true"></i>Created @Model.CreatedAtUtc.ToLocalTime().ToString("g", money)</span>
+            <span class="me-3">Entered @Model.CreatedAtUtc.ToLocalTime().ToString("g", money)</span>
             @if (Model.ExpectedAtUtc is { } exp)
             {
-                <span><i class="bi bi-truck me-1" aria-hidden="true"></i>Expected @exp.ToLocalTime().ToString("d", money)</span>
+                <span>Invoice date @exp.UtcDateTime.ToString("d", money)</span>
             }
         </div>
         <div class="d-flex flex-wrap gap-2">
-            @if (isDraft)
+            @if (canEdit)
             {
                 <button type="button" class="btn btn-primary fw-semibold" data-bs-toggle="modal" data-bs-target="#bk-add-po-line-modal">
                     <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Add line
                 </button>
-                <form asp-action="SubmitPurchaseOrder" method="post" class="d-inline" onsubmit="return confirm('Submit this PO? You will not be able to add or remove lines after submit.');">
+                <form asp-action="CancelPurchaseOrder" method="post" class="d-inline" onsubmit="return confirm('Cancel this invoice entry?');">
+                    @Html.AntiForgeryToken()
                     <input type="hidden" name="id" value="@Model.PurchaseOrderId" />
-                    <button type="submit" class="btn btn-outline-primary fw-semibold" @(Model.Lines.Count == 0 ? "disabled" : null)>Submit order</button>
+                    <button type="submit" class="btn btn-outline-secondary fw-semibold">Cancel</button>
                 </form>
-                <form asp-action="CancelPurchaseOrder" method="post" class="d-inline" onsubmit="return confirm('Cancel this draft PO?');">
-                    <input type="hidden" name="id" value="@Model.PurchaseOrderId" />
-                    <button type="submit" class="btn btn-outline-secondary fw-semibold">Cancel draft</button>
-                </form>
-                <form asp-action="DeletePurchaseOrder" method="post" class="d-inline" onsubmit="return confirm('Delete this draft PO permanently?');">
+                <form asp-action="DeletePurchaseOrder" method="post" class="d-inline" onsubmit="return confirm('Delete this draft permanently?');">
+                    @Html.AntiForgeryToken()
                     <input type="hidden" name="id" value="@Model.PurchaseOrderId" />
                     <button type="submit" class="btn btn-outline-danger fw-semibold">Delete</button>
                 </form>
@@ -84,42 +87,71 @@
         </div>
     </div>
 
-    @if (!string.IsNullOrWhiteSpace(Model.Notes))
+    @if (canEdit || isOpen)
     {
-        <div class="alert alert-secondary border-0 shadow-sm small mb-4" role="note">
-            <strong>Notes.</strong> @Model.Notes
-        </div>
+        <details class="bk-card bk-po-details mb-3" @(string.IsNullOrWhiteSpace(Model.Notes) ? null : "open")>
+            <summary class="bk-po-details-summary">Invoice number &amp; notes</summary>
+            <form asp-action="UpdatePurchaseOrderHeader" method="post" class="p-3 pt-0">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="id" value="@Model.PurchaseOrderId" />
+                <div class="row g-3 align-items-end">
+                    <div class="@(canEdit ? "col-md-7" : "col-md-9")">
+                        <label class="form-label fw-semibold small mb-1" for="po-notes">Notes</label>
+                        <textarea id="po-notes" name="notes" class="form-control" rows="2" placeholder="Paper invoice number, remarks…">@Model.Notes</textarea>
+                    </div>
+                    @if (canEdit)
+                    {
+                        <div class="col-md-3">
+                            <label class="form-label fw-semibold small mb-1" for="po-expected">Invoice date</label>
+                            <input id="po-expected" name="expectedDate" type="date" class="form-control"
+                                   value="@(Model.ExpectedAtUtc?.UtcDateTime.ToString("yyyy-MM-dd"))" />
+                        </div>
+                    }
+                    <div class="col-md-2">
+                        <button type="submit" class="btn btn-outline-primary fw-semibold w-100">Save</button>
+                    </div>
+                </div>
+            </form>
+        </details>
+    }
+    else if (!string.IsNullOrWhiteSpace(Model.Notes))
+    {
+        <p class="small text-muted mb-3"><span class="fw-semibold text-body">Notes:</span> @Model.Notes</p>
     }
 
     <div class="d-flex flex-wrap align-items-baseline justify-content-between gap-2 mb-2">
-        <h2 class="h5 fw-bold mb-0">Lines</h2>
-        <p class="small text-muted mb-0 fw-semibold">Order total: <strong class="text-body font-monospace">@Model.OrderTotal.ToString("C2", money)</strong></p>
+        <h2 class="h5 fw-bold mb-0">Invoice lines</h2>
+        <p class="small text-muted mb-0 fw-semibold">Total <span class="font-monospace text-body">@Model.OrderTotal.ToString("C2", money)</span></p>
     </div>
 
-    <div class="bk-table-wrap mb-4">
+    <div class="bk-table-wrap mb-3">
         <div class="table-responsive">
-            <table class="table table-hover align-middle mb-0">
+            <table class="table table-hover align-middle mb-0 bk-po-lines">
                 <thead class="table-light">
                     <tr>
                         <th scope="col">Product</th>
-                        <th scope="col">SKU</th>
-                        <th class="text-end" scope="col">Qty</th>
-                        <th class="text-end" scope="col">Unit cost</th>
-                        <th class="text-end" scope="col">Line total</th>
-                        <th class="text-end" scope="col">Received</th>
-                        <th class="text-end" scope="col">Remaining</th>
-                        <th class="text-end" scope="col" style="min-width:11rem">Receive</th>
-                        <th class="text-end" scope="col" style="width:4rem"></th>
+                        @if (canEdit)
+                        {
+                            <th class="text-end" scope="col" colspan="3">Qty · Cost · Total</th>
+                            <th class="text-end" scope="col" style="width:3rem"></th>
+                        }
+                        else
+                        {
+                            <th class="text-end" scope="col">Qty</th>
+                            <th class="text-end" scope="col">Unit cost</th>
+                            <th class="text-end" scope="col">Total</th>
+                            <th class="text-end" scope="col">In stock</th>
+                        }
                     </tr>
                 </thead>
                 <tbody>
                     @if (Model.Lines.Count == 0)
                     {
                         <tr>
-                            <td colspan="9">
+                            <td colspan="5">
                                 <div class="bk-empty py-4">
                                     <p class="fw-semibold mb-1 small">No lines yet</p>
-                                    <p class="small text-muted mb-0">Use <strong>Add line</strong> while this PO is in draft.</p>
+                                    <p class="small text-muted mb-0">Add every item from the paper invoice.</p>
                                 </div>
                             </td>
                         </tr>
@@ -129,40 +161,39 @@
                         foreach (var line in Model.Lines)
                         {
                             <tr>
-                                <td class="fw-semibold">@line.ProductName</td>
-                                <td class="font-monospace small">@line.ProductSku</td>
-                                <td class="text-end font-monospace small">@line.QuantityOrdered.ToString("N0", money)</td>
-                                <td class="text-end font-monospace small">@line.UnitCost.ToString("C2", money)</td>
-                                <td class="text-end font-monospace small">@line.LineTotal.ToString("C2", money)</td>
-                                <td class="text-end font-monospace small">@line.QuantityReceived.ToString("N0", money)</td>
-                                <td class="text-end font-monospace small fw-semibold">@line.Remaining.ToString("N0", money)</td>
-                                <td class="text-end">
-                                    @if (isOpen && line.Remaining > 0)
-                                    {
-                                        <form asp-action="ReceivePurchaseOrderLine" method="post" class="d-inline-flex align-items-center gap-1 justify-content-end flex-wrap bk-po-receive-form">
-                                            <input type="hidden" name="lineId" value="@line.LineId" />
-                                            <input type="number" name="quantity" class="form-control form-control-sm font-monospace text-end" style="width:4.5rem" min="1" max="@line.Remaining" value="@line.Remaining" required aria-label="Quantity to receive" />
-                                            <button type="submit" class="btn btn-sm btn-success fw-semibold">Receive</button>
-                                        </form>
-                                    }
-                                    else if (isOpen && line.Remaining == 0)
-                                    {
-                                        <span class="badge rounded-pill text-bg-light border">Done</span>
-                                    }
-                                    else
-                                    {
-                                        <span class="text-muted small">—</span>
-                                    }
+                                <td>
+                                    <div class="fw-semibold">@line.ProductName</div>
+                                    <div class="font-monospace small text-muted">@line.ProductSku</div>
                                 </td>
-                                <td class="text-end">
-                                    @if (isDraft)
-                                    {
+                                @if (canEdit)
+                                {
+                                    <td colspan="3">
+                                        <form asp-action="UpdatePurchaseOrderLine" method="post" class="bk-po-line-edit w-100 justify-content-end">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="lineId" value="@line.LineId" />
+                                            <input type="number" name="quantityOrdered" class="form-control form-control-sm font-monospace text-end bk-po-qty"
+                                                   min="1" max="99999999" value="@line.QuantityOrdered" required aria-label="Quantity" />
+                                            <input type="number" name="unitCost" class="form-control form-control-sm font-monospace text-end bk-po-cost"
+                                                   min="0.01" max="999999.99" step="0.01" value="@line.UnitCost.ToString(CultureInfo.InvariantCulture)" required aria-label="Unit cost" />
+                                            <span class="font-monospace small text-muted bk-po-line-total">@line.LineTotal.ToString("C2", money)</span>
+                                            <button type="submit" class="btn btn-sm btn-outline-secondary">Save</button>
+                                        </form>
+                                    </td>
+                                    <td class="text-end">
                                         <form asp-action="DeletePurchaseOrderLine" method="post" class="d-inline" onsubmit="return confirm('Remove this line?');">
+                                            @Html.AntiForgeryToken()
                                             <input type="hidden" name="lineId" value="@line.LineId" />
-                                            <button type="submit" class="btn btn-sm btn-outline-danger" title="Remove line"><i class="bi bi-trash3" aria-hidden="true"></i></button>
+                                            <button type="submit" class="btn btn-sm btn-outline-danger" title="Remove"><i class="bi bi-trash3" aria-hidden="true"></i></button>
                                         </form>
-                                    }
-                                </td>
+                                    </td>
+                                }
+                                else
+                                {
+                                    <td class="text-end font-monospace small">@line.QuantityOrdered.ToString("N0", money)</td>
+                                    <td class="text-end font-monospace small">@line.UnitCost.ToString("C2", money)</td>
+                                    <td class="text-end font-monospace small">@line.LineTotal.ToString("C2", money)</td>
+                                    <td class="text-end font-monospace small">@line.QuantityReceived.ToString("N0", money)</td>
+                                }
                             </tr>
                         }
                     }
@@ -171,22 +202,41 @@
         </div>
     </div>
 
+    @if (canAccept)
+    {
+        <div class="bk-card p-3 p-md-4 mb-3">
+            <h2 class="h6 fw-bold mb-2">Confirm &amp; accept</h2>
+            <p class="small text-muted mb-3">Check that quantity and cost match the paper invoice. Accepting puts every line into stock.</p>
+            <form asp-action="AcceptInvoice" method="post" class="d-flex flex-wrap align-items-center gap-3">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="id" value="@Model.PurchaseOrderId" />
+                <div class="form-check mb-0">
+                    <input class="form-check-input" type="checkbox" name="confirmed" value="true" id="bk-invoice-confirm" required />
+                    <label class="form-check-label fw-semibold small" for="bk-invoice-confirm">
+                        I checked this against the whole invoice
+                    </label>
+                </div>
+                <button type="submit" class="btn btn-success fw-semibold">Accept invoice</button>
+            </form>
+        </div>
+    }
+
     @if (isClosed)
     {
-        <div class="alert alert-light border shadow-sm small mb-0" role="status">
+        <p class="small text-muted mb-0">
             @if (Model.Status == PurchaseOrderStatus.Received)
             {
-                <text>This PO is fully received. Stock on hand was increased for each receipt.</text>
+                <text>Accepted — stock was increased for each line.</text>
             }
             else
             {
-                <text>This PO was cancelled. No further receiving.</text>
+                <text>Cancelled — nothing further will be entered.</text>
             }
-        </div>
+        </p>
     }
 </div>
 
-@if (isDraft)
+@if (canEdit)
 {
     <div class="modal fade" id="bk-add-po-line-modal" tabindex="-1" aria-labelledby="bk-add-po-line-modal-title" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered">
@@ -197,6 +247,7 @@
                 </div>
                 <div class="modal-body pt-2">
                     <form asp-action="AddPurchaseOrderLine" method="post" id="bk-add-po-line-form">
+                        @Html.AntiForgeryToken()
                         <input type="hidden" name="purchaseOrderId" value="@Model.PurchaseOrderId" />
                         @if (ViewData.ModelState.ErrorCount > 0)
                         {
@@ -213,18 +264,18 @@
                             </select>
                             <span asp-validation-for="NewLine.CatalogProductId" class="text-danger small d-block mt-1"></span>
                         </div>
-                        <div class="mb-3">
-                            <label asp-for="NewLine.QuantityOrdered" class="form-label fw-semibold small"></label>
-                            <input asp-for="NewLine.QuantityOrdered" class="form-control" type="number" min="1" max="99999999" step="1" />
-                            <span asp-validation-for="NewLine.QuantityOrdered" class="text-danger small d-block mt-1"></span>
-                        </div>
-                        <div class="mb-0">
-                            <label asp-for="NewLine.UnitCost" class="form-label fw-semibold small"></label>
-                            <div class="input-group">
-                                <span class="input-group-text">$</span>
-                                <input asp-for="NewLine.UnitCost" class="form-control" type="number" min="0" max="999999.99" step="0.01" placeholder="0.00" />
+                        <div class="row g-3">
+                            <div class="col-6">
+                                <label asp-for="NewLine.QuantityOrdered" class="form-label fw-semibold small"></label>
+                                <input asp-for="NewLine.QuantityOrdered" class="form-control" type="number" min="1" max="99999999" step="1" />
                             </div>
-                            <span asp-validation-for="NewLine.UnitCost" class="text-danger small d-block mt-1"></span>
+                            <div class="col-6">
+                                <label asp-for="NewLine.UnitCost" class="form-label fw-semibold small"></label>
+                                <div class="input-group">
+                                    <span class="input-group-text">$</span>
+                                    <input asp-for="NewLine.UnitCost" class="form-control" type="number" min="0.01" max="999999.99" step="0.01" placeholder="0.00" />
+                                </div>
+                            </div>
                         </div>
                     </form>
                 </div>

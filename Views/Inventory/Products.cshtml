@@ -29,7 +29,6 @@
 
     <div class="bk-inv-toolbar bk-products-toolbar bk-card p-3 p-md-4 mb-4 d-flex flex-wrap align-items-center justify-content-between gap-3">
         <div class="flex-grow-1 min-w-0">
-            <h2 class="h5 fw-bold mb-2">Catalog</h2>
             <div class="d-flex flex-wrap align-items-center gap-2 gap-md-3">
                 <p class="small text-muted mb-0 fw-semibold">
                     <span id="bk-products-count-meta" data-total="@Model.Products.Count">
@@ -59,6 +58,20 @@
                             </div>
                         </div>
                     }
+                    <div class="bk-products-stat" role="status" title="On-hand stock valued at cost.">
+                        <i class="bi bi-box-seam bk-products-stat-icon" aria-hidden="true"></i>
+                        <div class="bk-products-stat-body">
+                            <span class="bk-products-stat-label">Total cost value</span>
+                            <span class="bk-products-stat-value font-monospace">@Model.TotalCostValue.ToString("C2", money)</span>
+                        </div>
+                    </div>
+                    <div class="bk-products-stat" role="status" title="On-hand stock valued at selling price.">
+                        <i class="bi bi-cash-stack bk-products-stat-icon" aria-hidden="true"></i>
+                        <div class="bk-products-stat-body">
+                            <span class="bk-products-stat-label">Total sales value</span>
+                            <span class="bk-products-stat-value font-monospace">@Model.TotalSalesValue.ToString("C2", money)</span>
+                        </div>
+                    </div>
                 }
             </div>
         </div>
@@ -71,9 +84,6 @@
         else
         {
             <div class="d-flex flex-wrap gap-2">
-                <a asp-action="Import" class="btn btn-outline-primary fw-semibold px-3">
-                    <i class="bi bi-file-earmark-spreadsheet me-1" aria-hidden="true"></i>Import Excel
-                </a>
                 <button type="button" class="btn btn-primary fw-semibold px-4" data-bs-toggle="modal" data-bs-target="#bk-add-product-modal" id="bk-open-add-product">
                     <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Add product
                 </button>
@@ -105,7 +115,6 @@
                     <button type="button" class="btn btn-outline-secondary fw-semibold px-3 d-none" id="bk-products-search-clear" aria-label="Clear filter">Clear</button>
                 </div>
             </div>
-            <p class="small text-muted mb-0 mt-2 fw-semibold">Results update as you type. Separate words narrow the list (all words must match).</p>
         </div>
     }
 
@@ -306,6 +315,7 @@
                                 <label asp-for="EditProduct.StockQuantity" class="form-label fw-semibold small"></label>
                                 <input asp-for="EditProduct.StockQuantity" class="form-control" type="number" min="0" max="99999999" step="1" />
                                 <span asp-validation-for="EditProduct.StockQuantity" class="text-danger small d-block mt-1"></span>
+                                <p class="form-text small mb-0">Changing stock posts an adjustment movement (prefer the Stock page for counts).</p>
                             </div>
                         </div>
                     </form>
@@ -335,7 +345,7 @@
             <div class="modal-header border-0 pb-0">
                 <div>
                     <h2 class="modal-title h5 fw-bold" id="bk-add-product-modal-title">Add product</h2>
-                    <p class="small text-muted mb-0 fw-semibold">Choose SKU, pricing, stock, <strong>category</strong> (required), and optionally a <strong>brand</strong> from your list. Barcode optional.</p>
+                    <p class="small text-muted mb-0 fw-semibold">Choose SKU, pricing, opening stock (posted as an adjustment), <strong>category</strong> (required), and optionally a <strong>brand</strong>. Barcode optional.</p>
                 </div>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>

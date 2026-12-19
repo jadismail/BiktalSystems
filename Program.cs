@@ -61,7 +61,9 @@ builder.Services.AddSingleton<Biktal.WebMVC.Services.KatshValidityDaysPriceStore
 builder.Services.AddSingleton<Biktal.WebMVC.Services.KatshBalanceSessionStore>();
 builder.Services.AddSingleton<Biktal.WebMVC.Services.KatshSaleHistoryStore>();
 builder.Services.AddSingleton<Biktal.WebMVC.Services.UsedDeviceStore>();
+builder.Services.AddSingleton<Biktal.WebMVC.Services.SupplierNoteStore>();
 builder.Services.AddScoped<Biktal.WebMVC.Services.UsedDeviceCatalogSyncService>();
+builder.Services.AddScoped<Biktal.WebMVC.Services.InventoryLedgerHelper>();
 
 builder.Services.AddAuthorization();
 

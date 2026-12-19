@@ -7,7 +7,7 @@ public sealed class BackupOptions
     /// <summary>When false, the weekly job does not run. Manual backups from Admin still work.</summary>
     public bool Enabled { get; set; } = true;
 
-    /// <summary>Folder on this computer. Empty uses C:\iShopBackups.</summary>
+    /// <summary>Folder on this computer. Empty uses C:\iShopBackups on Windows, or App_Data/Backups otherwise.</summary>
     public string? Directory { get; set; }
 
     public int IntervalDays { get; set; } = 7;

@@ -18,22 +18,28 @@ public sealed class InventoryController : Controller
 {
     private readonly ApplicationDbContext _db;
     private readonly InventoryMovementService _movements;
+    private readonly InventoryLedgerHelper _ledger;
     private readonly CatalogProductExcelImportService _productImport;
     private readonly UsedDeviceStore _usedDevices;
     private readonly UsedDeviceCatalogSyncService _usedDeviceCatalog;
+    private readonly SupplierNoteStore _supplierNotes;
 
     public InventoryController(
         ApplicationDbContext db,
         InventoryMovementService movements,
+        InventoryLedgerHelper ledger,
         CatalogProductExcelImportService productImport,
         UsedDeviceStore usedDevices,
-        UsedDeviceCatalogSyncService usedDeviceCatalog)
+        UsedDeviceCatalogSyncService usedDeviceCatalog,
+        SupplierNoteStore supplierNotes)
     {
         _db = db;
         _movements = movements;
+        _ledger = ledger;
         _productImport = productImport;
         _usedDevices = usedDevices;
         _usedDeviceCatalog = usedDeviceCatalog;
+        _supplierNotes = supplierNotes;
     }
 
     public IActionResult Index() => RedirectToAction(nameof(Products));
@@ -77,6 +83,7 @@ public sealed class InventoryController : Controller
 
     [HttpPost]
     [ValidateAntiForgeryToken]
+    [Authorize(Roles = AppRoleGroups.Management)]
     public async Task<IActionResult> AddProduct(
         [Bind(Prefix = nameof(ProductsPageViewModel.NewProduct))] AddProductFormModel model,
         CancellationToken cancellationToken)
@@ -157,9 +164,11 @@ public sealed class InventoryController : Controller
             return View("Products", await BuildProductsPageViewModelAsync(model, true, null, false, cancellationToken));
         }
 
+        var productId = Guid.NewGuid();
+        var openingStock = model.StockQuantity;
         _db.CatalogProducts.Add(new CatalogProduct
         {
-            Id = Guid.NewGuid(),
+            Id = productId,
             Sku = model.Sku.Trim(),
             Name = model.Name.Trim(),
             Category = categoryToStore!,
@@ -167,11 +176,27 @@ public sealed class InventoryController : Controller
             Barcode = barcodeNorm,
             Cost = decimal.Round(model.Cost, 2, MidpointRounding.AwayFromZero),
             Price = decimal.Round(model.Price, 2, MidpointRounding.AwayFromZero),
-            StockQuantity = model.StockQuantity,
+            StockQuantity = 0,
             CreatedAtUtc = DateTimeOffset.UtcNow
         });
 
         await _db.SaveChangesAsync(cancellationToken);
+
+        if (openingStock > 0)
+        {
+            var adj = await _ledger.RecordAdjustmentWithRetryAsync(
+                productId,
+                0,
+                openingStock,
+                "Opening stock on product create",
+                cancellationToken);
+            if (!adj.Success)
+            {
+                TempData["ProductError"] =
+                    $"“{model.Name.Trim()}” was added, but opening stock could not be posted: {adj.Error}";
+                return RedirectToAction(nameof(Products));
+            }
+        }
 
         TempData["ProductMessage"] = $"“{model.Name.Trim()}” was added to the catalog.";
         return RedirectToAction(nameof(Products));
@@ -179,6 +204,7 @@ public sealed class InventoryController : Controller
 
     [HttpPost]
     [ValidateAntiForgeryToken]
+    [Authorize(Roles = AppRoleGroups.Management)]
     public async Task<IActionResult> EditProduct(
         [Bind(Prefix = nameof(ProductsPageViewModel.EditProduct))] EditProductFormModel model,
         CancellationToken cancellationToken)
@@ -265,6 +291,8 @@ public sealed class InventoryController : Controller
             return View("Products", await BuildProductsPageViewModelAsync(null, false, model, true, cancellationToken));
         }
 
+        var previousStock = product.StockQuantity;
+
         product.Sku = model.Sku.Trim();
         product.Name = model.Name.Trim();
         product.Category = categoryToStore!;
@@ -272,10 +300,26 @@ public sealed class InventoryController : Controller
         product.Barcode = barcodeNorm;
         product.Cost = decimal.Round(model.Cost, 2, MidpointRounding.AwayFromZero);
         product.Price = decimal.Round(model.Price, 2, MidpointRounding.AwayFromZero);
-        product.StockQuantity = model.StockQuantity;
         product.ModifiedAtUtc = DateTimeOffset.UtcNow;
+        // Stock is not written here — changes go through the movement ledger below.
 
         await _db.SaveChangesAsync(cancellationToken);
+
+        if (model.StockQuantity != previousStock)
+        {
+            var adj = await _ledger.RecordAdjustmentWithRetryAsync(
+                product.Id,
+                previousStock,
+                model.StockQuantity,
+                "Product edit stock adjustment",
+                cancellationToken);
+            if (!adj.Success)
+            {
+                TempData["ProductError"] =
+                    $"Product details were saved, but stock adjustment failed: {adj.Error}";
+                return RedirectToAction(nameof(Products));
+            }
+        }
 
         TempData["ProductMessage"] = $"“{model.Name.Trim()}” was updated.";
         return RedirectToAction(nameof(Products));
@@ -283,6 +327,7 @@ public sealed class InventoryController : Controller
 
     [HttpPost]
     [ValidateAntiForgeryToken]
+    [Authorize(Roles = AppRoleGroups.Management)]
     public async Task<IActionResult> DeleteProduct(Guid id, CancellationToken cancellationToken)
     {
         var product = await _db.CatalogProducts.FirstOrDefaultAsync(p => p.Id == id, cancellationToken);
@@ -292,12 +337,42 @@ public sealed class InventoryController : Controller
             return RedirectToAction(nameof(Products));
         }
 
-        var poLineCount = await _db.PurchaseOrderLines.CountAsync(l => l.CatalogProductId == id, cancellationToken);
-        if (poLineCount > 0)
+        var openPoLines = await _db.PurchaseOrderLines
+            .CountAsync(
+                l => l.CatalogProductId == id
+                     && (l.PurchaseOrder.Status == PurchaseOrderStatus.Draft
+                         || l.PurchaseOrder.Status == PurchaseOrderStatus.Open),
+                cancellationToken);
+        if (openPoLines > 0)
         {
             TempData["ProductError"] =
-                $"Cannot delete “{product.Name}” — it appears on {poLineCount} purchase order line(s). Remove those lines first.";
+                $"Cannot delete “{product.Name}” — it appears on {openPoLines} draft/open purchase order line(s).";
             return RedirectToAction(nameof(Products));
+        }
+
+        if (product.StockQuantity != 0)
+        {
+            var writeOff = await _ledger.RecordWithRetryAsync(new InventoryMovementCommand
+            {
+                Type = InventoryMovementType.Damage,
+                CatalogProductId = product.Id,
+                Quantity = Math.Abs(product.StockQuantity),
+                Notes = "Write-off before product delete"
+            }, cancellationToken);
+
+            if (!writeOff.Success)
+            {
+                TempData["ProductError"] =
+                    $"Cannot delete “{product.Name}” — stock write-off failed: {writeOff.Error}";
+                return RedirectToAction(nameof(Products));
+            }
+
+            product = await _db.CatalogProducts.FirstOrDefaultAsync(p => p.Id == id, cancellationToken);
+            if (product is null)
+            {
+                TempData["ProductMessage"] = "Product was already removed.";
+                return RedirectToAction(nameof(Products));
+            }
         }
 
         var movements = await _db.InventoryMovements
@@ -323,7 +398,7 @@ public sealed class InventoryController : Controller
     [HttpGet]
     public IActionResult Import()
     {
-        ViewData["Title"] = "Import products";
+        ViewData["Title"] = "Import / export Excel";
         ViewData["Module"] = "Inventory";
         ViewData["ModuleSubtitle"] = "Upload an Excel workbook to add or update catalog SKUs in bulk.";
         return View(new InventoryImportPageViewModel());
@@ -387,9 +462,10 @@ public sealed class InventoryController : Controller
     [HttpPost]
     [ValidateAntiForgeryToken]
     [RequestSizeLimit(10 * 1024 * 1024)]
+    [Authorize(Roles = AppRoleGroups.Management)]
     public async Task<IActionResult> Import(IFormFile? file, CancellationToken cancellationToken)
     {
-        ViewData["Title"] = "Import products";
+        ViewData["Title"] = "Import / export Excel";
         ViewData["Module"] = "Inventory";
         ViewData["ModuleSubtitle"] = "Upload an Excel workbook to add or update catalog SKUs in bulk.";
 
@@ -406,6 +482,12 @@ public sealed class InventoryController : Controller
             return View(new InventoryImportPageViewModel());
         }
 
+        var stockBefore = (await _db.CatalogProducts.AsNoTracking()
+                .Select(p => new { p.Sku, p.StockQuantity })
+                .ToListAsync(cancellationToken))
+            .GroupBy(p => p.Sku.Trim().ToUpperInvariant())
+            .ToDictionary(g => g.Key, g => g.First().StockQuantity, StringComparer.OrdinalIgnoreCase);
+
         await using var stream = file.OpenReadStream();
         var result = await _productImport.ImportAsync(stream, cancellationToken);
 
@@ -413,6 +495,9 @@ public sealed class InventoryController : Controller
         {
             return View(new InventoryImportPageViewModel { LastResult = result });
         }
+
+        // Import writes stock directly; convert deltas into adjustment movements.
+        await _ledger.ReconcileImportStockAsync(stockBefore, cancellationToken);
 
         var message = $"Import complete — {result.Inserted} added, {result.Updated} updated.";
         var rowErrors = result.Issues.Count(i => i.Severity == CatalogProductExcelImportIssueSeverity.Error);
@@ -743,6 +828,8 @@ public sealed class InventoryController : Controller
         {
             Products = products,
             AverageMarginPercent = averageMargin,
+            TotalCostValue = products.Sum(p => p.Cost * p.StockQuantity),
+            TotalSalesValue = products.Sum(p => p.Price * p.StockQuantity),
             CategoryOptions = options,
             BrandOptions = brandOptions,
             NewProduct = newProduct ?? new AddProductFormModel(),
@@ -765,6 +852,7 @@ public sealed class InventoryController : Controller
 
     [HttpPost]
     [ValidateAntiForgeryToken]
+    [Authorize(Roles = AppRoleGroups.Management)]
     public async Task<IActionResult> UpdateStock(Guid productId, int stockQuantity, CancellationToken cancellationToken)
     {
         if (stockQuantity < 0 || stockQuantity > 99_999_999)
@@ -781,13 +869,29 @@ public sealed class InventoryController : Controller
         }
 
         var previous = product.StockQuantity;
-        var result = await _movements.RecordAdjustmentAsync(productId, previous, stockQuantity, null, cancellationToken);
+        if (previous == stockQuantity)
+        {
+            TempData["StockMessage"] = $"Stock for “{product.Name}” ({product.Sku}) is already {stockQuantity:N0} — no change.";
+            return RedirectToAction(nameof(Stock));
+        }
+
+        var result = await _ledger.RecordAdjustmentWithRetryAsync(
+            productId,
+            previous,
+            stockQuantity,
+            null,
+            cancellationToken);
 
         if (!result.Success)
         {
             TempData["StockError"] = result.Error;
             return RedirectToAction(nameof(Stock));
         }
+
+        var refreshed = await _db.CatalogProducts.AsNoTracking()
+            .Where(p => p.Id == productId)
+            .Select(p => p.StockQuantity)
+            .FirstOrDefaultAsync(cancellationToken);
 
         var glNote = result.JournalReference is not null
             ? $" Journal {result.JournalReference}."
@@ -796,7 +900,7 @@ public sealed class InventoryController : Controller
                 : string.Empty;
 
         TempData["StockMessage"] =
-            $"Stock for “{product.Name}” ({product.Sku}) is now {stockQuantity:N0}. Movement {result.MovementNumber}.{glNote}";
+            $"Stock for “{product.Name}” ({product.Sku}) is now {refreshed:N0}. Movement {result.MovementNumber}.{glNote}";
         return RedirectToAction(nameof(Stock));
     }
 
@@ -813,6 +917,7 @@ public sealed class InventoryController : Controller
 
     [HttpPost]
     [ValidateAntiForgeryToken]
+    [Authorize(Roles = AppRoleGroups.Management)]
     public async Task<IActionResult> AddWarehouse(
         [Bind(Prefix = nameof(WarehousesPageViewModel.NewWarehouse))] AddWarehouseFormModel model,
         CancellationToken cancellationToken)
@@ -878,11 +983,21 @@ public sealed class InventoryController : Controller
 
     [HttpPost]
     [ValidateAntiForgeryToken]
+    [Authorize(Roles = AppRoleGroups.Management)]
     public async Task<IActionResult> DeleteWarehouse(Guid id, CancellationToken cancellationToken)
     {
         var warehouse = await _db.CatalogWarehouses.FirstOrDefaultAsync(w => w.Id == id, cancellationToken);
         if (warehouse is null)
             return RedirectToAction(nameof(Warehouses));
+
+        var used = await _db.InventoryMovements.AsNoTracking()
+            .AnyAsync(m => m.FromWarehouseId == id || m.ToWarehouseId == id, cancellationToken);
+        if (used)
+        {
+            TempData["WarehouseError"] =
+                $"Cannot delete “{warehouse.Name}” — it appears on historical transfer movements.";
+            return RedirectToAction(nameof(Warehouses));
+        }
 
         _db.CatalogWarehouses.Remove(warehouse);
         await _db.SaveChangesAsync(cancellationToken);
@@ -913,9 +1028,9 @@ public sealed class InventoryController : Controller
     public async Task<IActionResult> PurchaseOrders(CancellationToken cancellationToken)
     {
         ViewData["BodyClass"] = "bk-po-page";
-        ViewData["Title"] = "Purchase orders";
+        ViewData["Title"] = "Invoice entry";
         ViewData["Module"] = "Inventory";
-        ViewData["ModuleSubtitle"] = "Draft supplier orders, add lines, submit, then receive into catalog stock.";
+        ViewData["ModuleSubtitle"] = "Enter the supplier invoice that arrived, check it matches, then accept to put everything into stock.";
 
         var vm = await BuildPurchaseOrdersPageAsync(cancellationToken);
         return View(vm);
@@ -928,9 +1043,9 @@ public sealed class InventoryController : Controller
         CancellationToken cancellationToken)
     {
         ViewData["BodyClass"] = "bk-po-page";
-        ViewData["Title"] = "Purchase orders";
+        ViewData["Title"] = "Invoice entry";
         ViewData["Module"] = "Inventory";
-        ViewData["ModuleSubtitle"] = "Draft supplier orders, add lines, submit, then receive into catalog stock.";
+        ViewData["ModuleSubtitle"] = "Enter the supplier invoice that arrived, check it matches, then accept to put everything into stock.";
 
         if (!ModelState.IsValid)
         {
@@ -960,11 +1075,7 @@ public sealed class InventoryController : Controller
             });
         }
 
-        var poNumber = await AllocatePoNumberAsync(cancellationToken);
-        DateTimeOffset? expected = model.ExpectedDate is { } d
-            ? new DateTimeOffset(d.Date, TimeSpan.Zero)
-            : null;
-
+        // Prefer directory match when a free-typed name matches an existing supplier.
         Guid? supplierId = null;
         string supplierName;
         if (model.SupplierId is Guid sid && sid != Guid.Empty)
@@ -976,39 +1087,67 @@ public sealed class InventoryController : Controller
         else
         {
             supplierName = model.SupplierName!.Trim();
+            var match = await _db.CatalogSuppliers.AsNoTracking()
+                .FirstOrDefaultAsync(
+                    s => s.Name.ToUpper() == supplierName.ToUpperInvariant(),
+                    cancellationToken);
+            if (match is not null)
+            {
+                supplierId = match.Id;
+                supplierName = match.Name;
+            }
         }
 
-        var po = new PurchaseOrder
+        DateTimeOffset? expected = model.ExpectedDate is { } d
+            ? new DateTimeOffset(DateTime.SpecifyKind(d.Date, DateTimeKind.Unspecified), TimeSpan.Zero)
+            : null;
+
+        PurchaseOrder? po = null;
+        for (var attempt = 1; attempt <= 5; attempt++)
         {
-            Id = Guid.NewGuid(),
-            PoNumber = poNumber,
-            SupplierId = supplierId,
-            SupplierName = supplierName,
-            Status = PurchaseOrderStatus.Draft,
-            Notes = string.IsNullOrWhiteSpace(model.Notes) ? null : model.Notes.Trim(),
-            ExpectedAtUtc = expected,
-            CreatedAtUtc = DateTimeOffset.UtcNow
-        };
+            var poNumber = await AllocatePoNumberAsync(cancellationToken);
+            po = new PurchaseOrder
+            {
+                Id = Guid.NewGuid(),
+                PoNumber = poNumber,
+                SupplierId = supplierId,
+                SupplierName = supplierName,
+                Status = PurchaseOrderStatus.Draft,
+                Notes = string.IsNullOrWhiteSpace(model.Notes) ? null : model.Notes.Trim(),
+                ExpectedAtUtc = expected,
+                CreatedAtUtc = DateTimeOffset.UtcNow
+            };
 
-        _db.PurchaseOrders.Add(po);
-        await _db.SaveChangesAsync(cancellationToken);
+            _db.PurchaseOrders.Add(po);
+            try
+            {
+                await _db.SaveChangesAsync(cancellationToken);
+                TempData["PoMessage"] = $"Invoice {poNumber} started — add the lines from the paper invoice.";
+                return RedirectToAction(nameof(PurchaseOrderDetail), new { id = po.Id });
+            }
+            catch (DbUpdateException) when (attempt < 5)
+            {
+                _db.ChangeTracker.Clear();
+                po = null;
+            }
+        }
 
-        TempData["PoMessage"] = $"Purchase order {poNumber} was created.";
-        return RedirectToAction(nameof(PurchaseOrderDetail), new { id = po.Id });
+        TempData["PoError"] = "Could not allocate a unique invoice number. Try again.";
+        return RedirectToAction(nameof(PurchaseOrders));
     }
 
     public async Task<IActionResult> PurchaseOrderDetail(Guid id, CancellationToken cancellationToken)
     {
         ViewData["BodyClass"] = "bk-po-detail-page";
-        ViewData["Title"] = "Purchase order";
+        ViewData["Title"] = "Invoice";
         ViewData["Module"] = "Inventory";
-        ViewData["ModuleSubtitle"] = "Lines, submit for receiving, then post receipts to stock.";
+        ViewData["ModuleSubtitle"] = "Enter what arrived, confirm it matches the invoice, then accept into stock.";
 
         var vm = await BuildPurchaseOrderDetailAsync(id, null, false, cancellationToken);
         if (vm is null)
             return NotFound();
 
-        ViewData["Title"] = $"PO {vm.PoNumber}";
+        ViewData["Title"] = vm.PoNumber;
         return View(vm);
     }
 
@@ -1047,13 +1186,15 @@ public sealed class InventoryController : Controller
             return vmErr is null ? NotFound() : View("PurchaseOrderDetail", vmErr);
         }
 
-        if (po.Lines.Any(l => l.CatalogProductId == model.CatalogProductId))
+        var existingLine = po.Lines.FirstOrDefault(l => l.CatalogProductId == model.CatalogProductId);
+        if (existingLine is not null)
         {
-            ModelState.AddModelError(
-                $"{nameof(PurchaseOrderDetailViewModel.NewLine)}.{nameof(AddPurchaseOrderLineFormModel.CatalogProductId)}",
-                "That product is already on this PO. Remove the line first to change quantities.");
-            var vmDup = await BuildPurchaseOrderDetailAsync(purchaseOrderId, model, true, cancellationToken);
-            return vmDup is null ? NotFound() : View("PurchaseOrderDetail", vmDup);
+            existingLine.QuantityOrdered += model.QuantityOrdered;
+            existingLine.UnitCost = decimal.Round(model.UnitCost, 2, MidpointRounding.AwayFromZero);
+            po.ModifiedAtUtc = DateTimeOffset.UtcNow;
+            await _db.SaveChangesAsync(cancellationToken);
+            TempData["PoMessage"] = "Existing line quantity was increased.";
+            return RedirectToAction(nameof(PurchaseOrderDetail), new { id = purchaseOrderId });
         }
 
         _db.PurchaseOrderLines.Add(new PurchaseOrderLine
@@ -1071,6 +1212,80 @@ public sealed class InventoryController : Controller
 
         TempData["PoMessage"] = "Line added.";
         return RedirectToAction(nameof(PurchaseOrderDetail), new { id = purchaseOrderId });
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> UpdatePurchaseOrderLine(
+        Guid lineId,
+        int quantityOrdered,
+        decimal unitCost,
+        CancellationToken cancellationToken)
+    {
+        var line = await _db.PurchaseOrderLines.Include(l => l.PurchaseOrder)
+            .FirstOrDefaultAsync(l => l.Id == lineId, cancellationToken);
+        if (line is null)
+            return RedirectToAction(nameof(PurchaseOrders));
+
+        var poId = line.PurchaseOrderId;
+        if (line.PurchaseOrder.Status != PurchaseOrderStatus.Draft)
+        {
+            TempData["PoError"] = "Lines can only be edited while the PO is a draft.";
+            return RedirectToAction(nameof(PurchaseOrderDetail), new { id = poId });
+        }
+
+        if (quantityOrdered < 1 || quantityOrdered > 99_999_999)
+        {
+            TempData["PoError"] = "Quantity must be between 1 and 99,999,999.";
+            return RedirectToAction(nameof(PurchaseOrderDetail), new { id = poId });
+        }
+
+        if (unitCost < 0.01m || unitCost > 999_999.99m)
+        {
+            TempData["PoError"] = "Unit cost must be between 0.01 and 999,999.99.";
+            return RedirectToAction(nameof(PurchaseOrderDetail), new { id = poId });
+        }
+
+        line.QuantityOrdered = quantityOrdered;
+        line.UnitCost = decimal.Round(unitCost, 2, MidpointRounding.AwayFromZero);
+        line.PurchaseOrder.ModifiedAtUtc = DateTimeOffset.UtcNow;
+        await _db.SaveChangesAsync(cancellationToken);
+
+        TempData["PoMessage"] = "Line updated.";
+        return RedirectToAction(nameof(PurchaseOrderDetail), new { id = poId });
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> UpdatePurchaseOrderHeader(
+        Guid id,
+        string? notes,
+        DateTime? expectedDate,
+        CancellationToken cancellationToken)
+    {
+        var po = await _db.PurchaseOrders.FirstOrDefaultAsync(p => p.Id == id, cancellationToken);
+        if (po is null)
+            return RedirectToAction(nameof(PurchaseOrders));
+
+        if (po.Status is not (PurchaseOrderStatus.Draft or PurchaseOrderStatus.Open))
+        {
+            TempData["PoError"] = "Only draft or open POs can be edited.";
+            return RedirectToAction(nameof(PurchaseOrderDetail), new { id });
+        }
+
+        po.Notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim();
+        if (po.Status == PurchaseOrderStatus.Draft)
+        {
+            po.ExpectedAtUtc = expectedDate is { } d
+                ? new DateTimeOffset(DateTime.SpecifyKind(d.Date, DateTimeKind.Unspecified), TimeSpan.Zero)
+                : null;
+        }
+
+        po.ModifiedAtUtc = DateTimeOffset.UtcNow;
+        await _db.SaveChangesAsync(cancellationToken);
+
+        TempData["PoMessage"] = "PO details updated.";
+        return RedirectToAction(nameof(PurchaseOrderDetail), new { id });
     }
 
     [HttpPost]
@@ -1119,18 +1334,69 @@ public sealed class InventoryController : Controller
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> CancelPurchaseOrder(Guid id, CancellationToken cancellationToken)
     {
-        var po = await _db.PurchaseOrders.FirstOrDefaultAsync(p => p.Id == id, cancellationToken);
+        var po = await _db.PurchaseOrders.Include(p => p.Lines).FirstOrDefaultAsync(p => p.Id == id, cancellationToken);
         if (po is null)
             return RedirectToAction(nameof(PurchaseOrders));
 
-        if (po.Status != PurchaseOrderStatus.Draft)
+        if (po.Status == PurchaseOrderStatus.Draft)
+        {
+            po.Status = PurchaseOrderStatus.Cancelled;
+            po.ModifiedAtUtc = DateTimeOffset.UtcNow;
+            await _db.SaveChangesAsync(cancellationToken);
+            TempData["PoMessage"] = $"PO {po.PoNumber} was cancelled.";
             return RedirectToAction(nameof(PurchaseOrderDetail), new { id });
+        }
 
+        if (po.Status == PurchaseOrderStatus.Open)
+        {
+            var anyReceived = po.Lines.Any(l => l.QuantityReceived > 0);
+            if (anyReceived)
+            {
+                TempData["PoError"] =
+                    "This PO has receipts. Use “Close short” to stop remaining receiving, or keep receiving.";
+                return RedirectToAction(nameof(PurchaseOrderDetail), new { id });
+            }
+
+            po.Status = PurchaseOrderStatus.Cancelled;
+            po.ModifiedAtUtc = DateTimeOffset.UtcNow;
+            await _db.SaveChangesAsync(cancellationToken);
+            TempData["PoMessage"] = $"Open PO {po.PoNumber} was cancelled (nothing received).";
+            return RedirectToAction(nameof(PurchaseOrderDetail), new { id });
+        }
+
+        return RedirectToAction(nameof(PurchaseOrderDetail), new { id });
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [Authorize(Roles = AppRoleGroups.Management)]
+    public async Task<IActionResult> ClosePurchaseOrderShort(Guid id, CancellationToken cancellationToken)
+    {
+        var po = await _db.PurchaseOrders.Include(p => p.Lines).FirstOrDefaultAsync(p => p.Id == id, cancellationToken);
+        if (po is null)
+            return RedirectToAction(nameof(PurchaseOrders));
+
+        if (po.Status != PurchaseOrderStatus.Open)
+        {
+            TempData["PoError"] = "Only open POs can be closed short.";
+            return RedirectToAction(nameof(PurchaseOrderDetail), new { id });
+        }
+
+        var remaining = po.Lines.Sum(l => Math.Max(0, l.QuantityOrdered - l.QuantityReceived));
+        if (remaining <= 0)
+        {
+            TempData["PoError"] = "Nothing remaining — receive the last units or leave as fully received.";
+            return RedirectToAction(nameof(PurchaseOrderDetail), new { id });
+        }
+
+        var note = $"Closed short {DateTimeOffset.UtcNow:yyyy-MM-dd} — {remaining:N0} unit(s) not received.";
+        po.Notes = string.IsNullOrWhiteSpace(po.Notes) ? note : $"{po.Notes.Trim()}\n{note}";
         po.Status = PurchaseOrderStatus.Cancelled;
         po.ModifiedAtUtc = DateTimeOffset.UtcNow;
         await _db.SaveChangesAsync(cancellationToken);
 
-        TempData["PoMessage"] = $"PO {po.PoNumber} was cancelled.";
+        TempData["PoMessage"] =
+            $"PO {po.PoNumber} closed short. Received stock was kept; remaining qty will not be received.";
         return RedirectToAction(nameof(PurchaseOrderDetail), new { id });
     }
 
@@ -1153,87 +1419,92 @@ public sealed class InventoryController : Controller
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> ReceivePurchaseOrderLine(Guid lineId, int quantity, CancellationToken cancellationToken)
     {
-        if (quantity <= 0 || quantity > 99_999_999)
-        {
-            TempData["PoError"] = "Receive quantity must be between 1 and 99,999,999.";
-            var lineBad = await _db.PurchaseOrderLines.AsNoTracking().FirstOrDefaultAsync(l => l.Id == lineId, cancellationToken);
-            return lineBad is null
-                ? RedirectToAction(nameof(PurchaseOrders))
-                : RedirectToAction(nameof(PurchaseOrderDetail), new { id = lineBad.PurchaseOrderId });
-        }
-
-        var line = await _db.PurchaseOrderLines
-            .Include(l => l.PurchaseOrder)
-            .ThenInclude(p => p.Lines)
-            .Include(l => l.CatalogProduct)
+        var linePeek = await _db.PurchaseOrderLines.AsNoTracking()
             .FirstOrDefaultAsync(l => l.Id == lineId, cancellationToken);
-
-        if (line is null)
+        if (linePeek is null)
             return RedirectToAction(nameof(PurchaseOrders));
 
-        var po = line.PurchaseOrder;
-        if (po.Status != PurchaseOrderStatus.Open)
+        var (success, error, move, po) = await _ledger.ReceivePurchaseOrderLineAtomicAsync(
+            lineId,
+            quantity,
+            cancellationToken);
+
+        if (!success || move is null || po is null)
         {
-            TempData["PoError"] = "Receiving is only allowed while the PO is open.";
-            return RedirectToAction(nameof(PurchaseOrderDetail), new { id = po.Id });
+            TempData["PoError"] = error ?? "Receive failed.";
+            return RedirectToAction(nameof(PurchaseOrderDetail), new { id = linePeek.PurchaseOrderId });
         }
 
-        var remaining = line.QuantityOrdered - line.QuantityReceived;
-        if (quantity > remaining)
-        {
-            TempData["PoError"] = $"Cannot receive more than remaining ({remaining}) for this line.";
-            return RedirectToAction(nameof(PurchaseOrderDetail), new { id = po.Id });
-        }
+        var msg = po.Status == PurchaseOrderStatus.Received
+            ? "Invoice accepted — all lines are in stock."
+            : $"Received {quantity:N0} unit(s) into stock.";
 
-        line.QuantityReceived += quantity;
-        po.ModifiedAtUtc = DateTimeOffset.UtcNow;
+        msg += $" Movement {move.MovementNumber}.";
+        if (move.JournalReference is not null)
+            msg += $" GL {move.JournalReference}.";
+        else if (!string.IsNullOrWhiteSpace(move.GlSkipReason))
+            msg += $" ({move.GlSkipReason})";
 
-        if (po.Lines.All(l => l.QuantityReceived >= l.QuantityOrdered))
-            po.Status = PurchaseOrderStatus.Received;
-
-        await using var tx = await _db.Database.BeginTransactionAsync(cancellationToken);
-        try
-        {
-            await _db.SaveChangesAsync(cancellationToken);
-
-            var move = await _movements.RecordAsync(new InventoryMovementCommand
-            {
-                Type = InventoryMovementType.Purchase,
-                CatalogProductId = line.CatalogProductId,
-                Quantity = quantity,
-                UnitCost = line.UnitCost,
-                SourceReference = po.PoNumber,
-                Notes = $"PO line receive"
-            }, cancellationToken);
-
-            if (!move.Success)
-            {
-                await tx.RollbackAsync(cancellationToken);
-                TempData["PoError"] = move.Error;
-                return RedirectToAction(nameof(PurchaseOrderDetail), new { id = po.Id });
-            }
-
-            await tx.CommitAsync(cancellationToken);
-
-            var msg = po.Status == PurchaseOrderStatus.Received
-                ? "Receipt posted — PO fully received and closed."
-                : $"Received {quantity:N0} unit(s) into stock.";
-
-            msg += $" Movement {move.MovementNumber}.";
-            if (move.JournalReference is not null)
-                msg += $" GL {move.JournalReference}.";
-            else if (!string.IsNullOrWhiteSpace(move.GlSkipReason))
-                msg += $" ({move.GlSkipReason})";
-
-            TempData["PoMessage"] = msg;
-        }
-        catch
-        {
-            await tx.RollbackAsync(cancellationToken);
-            throw;
-        }
-
+        TempData["PoMessage"] = msg;
         return RedirectToAction(nameof(PurchaseOrderDetail), new { id = po.Id });
+    }
+
+    /// <summary>
+    /// Confirm the entered lines match the paper invoice, then put every remaining qty into stock.
+    /// </summary>
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> AcceptInvoice(Guid id, bool confirmed, CancellationToken cancellationToken)
+    {
+        if (!confirmed)
+        {
+            TempData["PoError"] = "Confirm that the lines match the paper invoice before accepting.";
+            return RedirectToAction(nameof(PurchaseOrderDetail), new { id });
+        }
+
+        var po = await _db.PurchaseOrders.Include(p => p.Lines).FirstOrDefaultAsync(p => p.Id == id, cancellationToken);
+        if (po is null)
+            return RedirectToAction(nameof(PurchaseOrders));
+
+        if (po.Status is PurchaseOrderStatus.Received or PurchaseOrderStatus.Cancelled)
+        {
+            TempData["PoError"] = "This invoice is already closed.";
+            return RedirectToAction(nameof(PurchaseOrderDetail), new { id });
+        }
+
+        if (po.Lines.Count == 0)
+        {
+            TempData["PoError"] = "Add the invoice lines before accepting.";
+            return RedirectToAction(nameof(PurchaseOrderDetail), new { id });
+        }
+
+        if (po.Status == PurchaseOrderStatus.Draft)
+        {
+            po.Status = PurchaseOrderStatus.Open;
+            po.ModifiedAtUtc = DateTimeOffset.UtcNow;
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+
+        var pending = po.Lines
+            .Select(l => new { l.Id, Remaining = Math.Max(0, l.QuantityOrdered - l.QuantityReceived) })
+            .Where(x => x.Remaining > 0)
+            .ToList();
+
+        foreach (var line in pending)
+        {
+            var (success, error, _, _) = await _ledger.ReceivePurchaseOrderLineAtomicAsync(
+                line.Id,
+                line.Remaining,
+                cancellationToken);
+            if (!success)
+            {
+                TempData["PoError"] = error ?? "Could not accept the invoice. Some lines may already be in stock.";
+                return RedirectToAction(nameof(PurchaseOrderDetail), new { id });
+            }
+        }
+
+        TempData["PoMessage"] = $"Invoice {po.PoNumber} accepted — stock was updated for every line.";
+        return RedirectToAction(nameof(PurchaseOrderDetail), new { id });
     }
 
     private async Task<string> AllocatePoNumberAsync(CancellationToken cancellationToken)
@@ -1353,12 +1624,95 @@ public sealed class InventoryController : Controller
         };
     }
 
+    public async Task<IActionResult> SupplierNotes(CancellationToken cancellationToken)
+    {
+        ViewData["Title"] = "Supplier notes";
+        ViewData["Module"] = "Inventory";
+        ViewData["ModuleSubtitle"] = "What to ask each supplier for next time they come — notes only, no stock change.";
+
+        var notes = await _supplierNotes.GetAllAsync(cancellationToken);
+        var suppliers = await LoadCatalogSupplierOptionsAsync(cancellationToken);
+        return View(new SupplierNotesPageViewModel
+        {
+            Notes = notes,
+            SupplierOptions = suppliers
+        });
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> AddSupplierNote(SupplierNoteFormModel model, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(model.Body))
+        {
+            TempData["SupplierNoteError"] = "Write what you want from the supplier.";
+            return RedirectToAction(nameof(SupplierNotes));
+        }
+
+        Guid? supplierId = null;
+        var supplierName = (model.SupplierName ?? string.Empty).Trim();
+        if (model.SupplierId is Guid sid && sid != Guid.Empty)
+        {
+            var sup = await _db.CatalogSuppliers.AsNoTracking()
+                .FirstOrDefaultAsync(s => s.Id == sid, cancellationToken);
+            if (sup is null)
+            {
+                TempData["SupplierNoteError"] = "That supplier is no longer in the directory.";
+                return RedirectToAction(nameof(SupplierNotes));
+            }
+
+            supplierId = sup.Id;
+            supplierName = sup.Name;
+        }
+
+        if (supplierName.Length == 0)
+        {
+            TempData["SupplierNoteError"] = "Pick a supplier or type a name.";
+            return RedirectToAction(nameof(SupplierNotes));
+        }
+
+        await _supplierNotes.UpsertAsync(new SupplierNoteRecord
+        {
+            Id = Guid.NewGuid(),
+            SupplierId = supplierId,
+            SupplierName = supplierName,
+            Body = model.Body.Trim(),
+            CreatedAtUtc = DateTimeOffset.UtcNow
+        }, cancellationToken);
+
+        TempData["SupplierNoteMessage"] = $"Note saved for {supplierName}.";
+        return RedirectToAction(nameof(SupplierNotes));
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ToggleSupplierNote(Guid id, CancellationToken cancellationToken)
+    {
+        var note = await _supplierNotes.GetByIdAsync(id, cancellationToken);
+        if (note is null)
+            return RedirectToAction(nameof(SupplierNotes));
+
+        note.IsDone = !note.IsDone;
+        note.ModifiedAtUtc = DateTimeOffset.UtcNow;
+        await _supplierNotes.UpsertAsync(note, cancellationToken);
+        return RedirectToAction(nameof(SupplierNotes));
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> DeleteSupplierNote(Guid id, CancellationToken cancellationToken)
+    {
+        await _supplierNotes.DeleteAsync(id, cancellationToken);
+        TempData["SupplierNoteMessage"] = "Note removed.";
+        return RedirectToAction(nameof(SupplierNotes));
+    }
+
     public async Task<IActionResult> Suppliers(CancellationToken cancellationToken)
     {
         ViewData["BodyClass"] = "bk-suppliers-page";
         ViewData["Title"] = "Suppliers";
         ViewData["Module"] = "Inventory";
-        ViewData["ModuleSubtitle"] = "Vendor directory — pick these when creating purchase orders, or type a one-off name.";
+        ViewData["ModuleSubtitle"] = "Vendor directory used when entering invoices.";
 
         var vm = await BuildSuppliersPageAsync(cancellationToken);
         return View(vm);
@@ -1366,6 +1720,7 @@ public sealed class InventoryController : Controller
 
     [HttpPost]
     [ValidateAntiForgeryToken]
+    [Authorize(Roles = AppRoleGroups.Management)]
     public async Task<IActionResult> AddSupplier(
         [Bind(Prefix = nameof(SuppliersPageViewModel.NewSupplier))] AddSupplierFormModel model,
         CancellationToken cancellationToken)
@@ -1435,24 +1790,37 @@ public sealed class InventoryController : Controller
 
     [HttpPost]
     [ValidateAntiForgeryToken]
+    [Authorize(Roles = AppRoleGroups.Management)]
     public async Task<IActionResult> DeleteSupplier(Guid id, CancellationToken cancellationToken)
     {
         var supplier = await _db.CatalogSuppliers.FirstOrDefaultAsync(s => s.Id == id, cancellationToken);
         if (supplier is null)
             return RedirectToAction(nameof(Suppliers));
 
-        var poCount = await _db.PurchaseOrders.CountAsync(p => p.SupplierId == id, cancellationToken);
-        if (poCount > 0)
+        var openOrDraft = await _db.PurchaseOrders.CountAsync(
+            p => p.SupplierId == id
+                 && (p.Status == PurchaseOrderStatus.Draft || p.Status == PurchaseOrderStatus.Open),
+            cancellationToken);
+        if (openOrDraft > 0)
         {
             TempData["SupplierError"] =
-                $"Cannot delete “{supplier.Name}” — {poCount} purchase order(s) reference this supplier. Unlink or archive those POs first.";
+                $"Cannot delete “{supplier.Name}” — {openOrDraft} draft/open purchase order(s) still reference this supplier.";
             return RedirectToAction(nameof(Suppliers));
         }
+
+        // Closed POs keep SupplierName snapshot; clear the FK so the directory row can go.
+        var closed = await _db.PurchaseOrders
+            .Where(p => p.SupplierId == id)
+            .ToListAsync(cancellationToken);
+        foreach (var po in closed)
+            po.SupplierId = null;
 
         _db.CatalogSuppliers.Remove(supplier);
         await _db.SaveChangesAsync(cancellationToken);
 
-        TempData["SupplierMessage"] = $"Supplier “{supplier.Name}” was removed.";
+        TempData["SupplierMessage"] = closed.Count > 0
+            ? $"Supplier “{supplier.Name}” was removed. {closed.Count} closed PO(s) kept the supplier name."
+            : $"Supplier “{supplier.Name}” was removed.";
         return RedirectToAction(nameof(Suppliers));
     }
 
@@ -1491,44 +1859,97 @@ public sealed class InventoryController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> Movements(CancellationToken cancellationToken)
-    {
-        ViewData["Title"] = "Inventory movements";
-        ViewData["Module"] = "Inventory";
-        ViewData["ModuleSubtitle"] = "Every stock in/out is logged with automatic GL journals where applicable.";
+    public IActionResult Movements() => RedirectToAction(nameof(Returns));
 
-        return View(await BuildMovementsPageAsync(cancellationToken, null));
+    [HttpGet]
+    public async Task<IActionResult> Returns(CancellationToken cancellationToken)
+    {
+        ViewData["Title"] = "Return";
+        ViewData["Module"] = "Inventory";
+        ViewData["ModuleSubtitle"] = "Customer returns, supplier returns, and damage write-offs.";
+
+        return View("Movements", await BuildMovementsPageAsync(cancellationToken, null));
     }
 
     [HttpPost]
     [ValidateAntiForgeryToken]
+    [Authorize(Roles = AppRoleGroups.Management)]
     public async Task<IActionResult> CreateMovement(
         [Bind(Prefix = "Form")] CreateInventoryMovementFormModel model,
         CancellationToken cancellationToken)
     {
-        ViewData["Title"] = "Inventory movements";
+        ViewData["Title"] = "Return";
         ViewData["Module"] = "Inventory";
-        ViewData["ModuleSubtitle"] = "Every stock in/out is logged with automatic GL journals where applicable.";
+        ViewData["ModuleSubtitle"] = "Customer returns, supplier returns, and damage write-offs.";
 
         if (!ModelState.IsValid)
             return View("Movements", await BuildMovementsPageAsync(cancellationToken, model));
 
-        if (model.Type is InventoryMovementType.Purchase or InventoryMovementType.Sale)
+        var allowed = new HashSet<InventoryMovementType>
         {
-            ModelState.AddModelError("Form.Type", "Use Purchase orders or POS for purchases and sales.");
+            InventoryMovementType.CustomerReturn,
+            InventoryMovementType.SupplierReturn,
+            InventoryMovementType.Damage
+        };
+
+        if (!Enum.IsDefined(model.Type) || !allowed.Contains(model.Type))
+        {
+            ModelState.AddModelError(
+                string.Empty,
+                model.Type is InventoryMovementType.Transfer
+                    ? "Transfers are disabled until per-warehouse stock is implemented. Use Stock adjustments instead."
+                    : "Use Purchase orders or POS for purchases and sales. Allowed types: customer return, supplier return, damage.");
             return View("Movements", await BuildMovementsPageAsync(cancellationToken, model));
         }
 
-        var result = await _movements.RecordAsync(new InventoryMovementCommand
+        if (model.UnitCost is < 0)
+        {
+            ModelState.AddModelError("Form.UnitCost", "Unit cost cannot be negative.");
+            return View("Movements", await BuildMovementsPageAsync(cancellationToken, model));
+        }
+
+        if (model.Type == InventoryMovementType.CustomerReturn)
+        {
+            if (string.IsNullOrWhiteSpace(model.SourceReference))
+            {
+                ModelState.AddModelError("Form.SourceReference", "Enter the original sale number or receipt reference.");
+                return View("Movements", await BuildMovementsPageAsync(cancellationToken, model));
+            }
+
+            if (model.RefundAmount is < 0)
+            {
+                ModelState.AddModelError("Form.RefundAmount", "Refund amount cannot be negative.");
+                return View("Movements", await BuildMovementsPageAsync(cancellationToken, model));
+            }
+        }
+
+        if (model.Type == InventoryMovementType.SupplierReturn)
+        {
+            if (string.IsNullOrWhiteSpace(model.SourceReference))
+            {
+                ModelState.AddModelError("Form.SourceReference", "Enter a PO number or supplier reference.");
+                return View("Movements", await BuildMovementsPageAsync(cancellationToken, model));
+            }
+        }
+
+        // Normalize fields that only apply to certain types.
+        Guid? fromWh = null;
+        Guid? toWh = null;
+        decimal? refund = model.Type == InventoryMovementType.CustomerReturn ? model.RefundAmount : null;
+        var sourceRef = model.Type is InventoryMovementType.SupplierReturn or InventoryMovementType.CustomerReturn
+            ? model.SourceReference?.Trim()
+            : null;
+
+        var result = await _ledger.RecordWithRetryAsync(new InventoryMovementCommand
         {
             Type = model.Type,
             CatalogProductId = model.CatalogProductId,
             Quantity = model.Quantity,
             UnitCost = model.UnitCost,
-            FromWarehouseId = model.FromWarehouseId,
-            ToWarehouseId = model.ToWarehouseId,
-            RefundAmount = model.RefundAmount,
-            SourceReference = model.SourceReference,
+            FromWarehouseId = fromWh,
+            ToWarehouseId = toWh,
+            RefundAmount = refund,
+            SourceReference = sourceRef,
             Notes = model.Notes
         }, cancellationToken);
 
@@ -1538,6 +1959,24 @@ public sealed class InventoryController : Controller
             return View("Movements", await BuildMovementsPageAsync(cancellationToken, model));
         }
 
+        // When returning to a supplier against a known PO, reduce QuantityReceived so the PO stays accurate.
+        if (model.Type == InventoryMovementType.SupplierReturn && !string.IsNullOrWhiteSpace(sourceRef))
+        {
+            var po = await _db.PurchaseOrders
+                .Include(p => p.Lines)
+                .FirstOrDefaultAsync(p => p.PoNumber == sourceRef, cancellationToken);
+            var line = po?.Lines.FirstOrDefault(l => l.CatalogProductId == model.CatalogProductId);
+            if (line is not null && line.QuantityReceived > 0)
+            {
+                var reduce = Math.Min(model.Quantity, line.QuantityReceived);
+                line.QuantityReceived -= reduce;
+                if (po!.Status == PurchaseOrderStatus.Received)
+                    po.Status = PurchaseOrderStatus.Open;
+                po.ModifiedAtUtc = DateTimeOffset.UtcNow;
+                await _db.SaveChangesAsync(cancellationToken);
+            }
+        }
+
         var gl = result.JournalReference is not null
             ? $" · GL {result.JournalReference}"
             : result.GlSkipReason is not null
@@ -1545,7 +1984,7 @@ public sealed class InventoryController : Controller
                 : string.Empty;
 
         TempData["MovementMessage"] = $"Recorded {InventoryMovementLabels.For(model.Type)} — {result.MovementNumber}{gl}.";
-        return RedirectToAction(nameof(Movements));
+        return RedirectToAction(nameof(Returns));
     }
 
     private async Task<InventoryMovementsPageViewModel> BuildMovementsPageAsync(
@@ -1554,6 +1993,7 @@ public sealed class InventoryController : Controller
     {
         var movements = await _db.InventoryMovements.AsNoTracking()
             .OrderByDescending(m => m.CreatedAtUtc)
+            .ThenByDescending(m => m.MovementNumber)
             .Take(80)
             .Select(m => new
             {
@@ -1566,6 +2006,10 @@ public sealed class InventoryController : Controller
                 m.TotalCost,
                 m.JournalReference,
                 m.GlSkipReason,
+                m.SourceReference,
+                m.Notes,
+                FromWarehouse = m.FromWarehouse != null ? m.FromWarehouse.Name : null,
+                ToWarehouse = m.ToWarehouse != null ? m.ToWarehouse.Name : null,
                 ProductName = m.ProductName ?? (m.CatalogProduct != null ? m.CatalogProduct.Name : "Removed product"),
                 Sku = m.ProductSku ?? (m.CatalogProduct != null ? m.CatalogProduct.Sku : "—")
             })
@@ -1584,7 +2028,11 @@ public sealed class InventoryController : Controller
             QuantityDelta = m.QuantityDelta,
             TotalCost = m.TotalCost,
             JournalReference = m.JournalReference,
-            GlSkipReason = m.GlSkipReason
+            GlSkipReason = m.GlSkipReason,
+            SourceReference = m.SourceReference,
+            Notes = m.Notes,
+            FromWarehouseName = m.FromWarehouse,
+            ToWarehouseName = m.ToWarehouse
         }).ToList();
 
         var products = await _db.CatalogProducts.AsNoTracking()

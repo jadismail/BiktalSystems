@@ -28,6 +28,14 @@ public sealed class InventoryMovementRowViewModel
     public string? JournalReference { get; init; }
 
     public string? GlSkipReason { get; init; }
+
+    public string? SourceReference { get; init; }
+
+    public string? Notes { get; init; }
+
+    public string? FromWarehouseName { get; init; }
+
+    public string? ToWarehouseName { get; init; }
 }
 
 public sealed class InventoryMovementsPageViewModel
@@ -76,6 +84,7 @@ public sealed class CreateInventoryMovementFormModel
     [Display(Name = "Quantity")]
     public int Quantity { get; set; } = 1;
 
+    [Range(0, 999_999.99)]
     [Display(Name = "Unit cost (optional)")]
     public decimal? UnitCost { get; set; }
 
@@ -85,11 +94,12 @@ public sealed class CreateInventoryMovementFormModel
     [Display(Name = "To warehouse")]
     public Guid? ToWarehouseId { get; set; }
 
+    [Range(0, 999_999.99)]
     [Display(Name = "Refund to customer (USD)")]
     public decimal? RefundAmount { get; set; }
 
     [StringLength(128)]
-    [Display(Name = "Supplier / PO reference")]
+    [Display(Name = "Sale / PO / supplier reference")]
     public string? SourceReference { get; set; }
 
     [StringLength(2000)]

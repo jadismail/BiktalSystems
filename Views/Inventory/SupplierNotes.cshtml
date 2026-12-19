@@ -1,0 +1,92 @@
+@model Biktal.WebMVC.Models.SupplierNotesPageViewModel
+@using System.Globalization
+@{
+    var money = CultureInfo.GetCultureInfo("en-US");
+}
+
+<div class="container pb-5 pt-3 bk-po-page">
+    @await Component.InvokeAsync("ModuleNav")
+    <partial name="_ModuleHeader" />
+
+    @if (TempData["SupplierNoteMessage"] is string okMsg)
+    {
+        <div class="alert alert-success border-0 shadow-sm d-flex align-items-start gap-2 mb-4" role="status">
+            <i class="bi bi-check-circle-fill flex-shrink-0 mt-1" aria-hidden="true"></i>
+            <div>@okMsg</div>
+        </div>
+    }
+    @if (TempData["SupplierNoteError"] is string errMsg)
+    {
+        <div class="alert alert-warning border-0 shadow-sm d-flex align-items-start gap-2 mb-4" role="alert">
+            <i class="bi bi-exclamation-triangle-fill flex-shrink-0 mt-1" aria-hidden="true"></i>
+            <div>@errMsg</div>
+        </div>
+    }
+
+    <div class="bk-card p-3 p-md-4 mb-4">
+        <h2 class="h6 fw-bold mb-3">Add a note</h2>
+        <form asp-action="AddSupplierNote" method="post" class="row g-3 align-items-end">
+            @Html.AntiForgeryToken()
+            <div class="col-md-4">
+                <label class="form-label fw-semibold small" for="note-supplier">Supplier</label>
+                <select id="note-supplier" name="SupplierId" class="form-select">
+                    <option value="">From directory…</option>
+                    @foreach (var s in Model.SupplierOptions)
+                    {
+                        <option value="@s.Id">@s.Name</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label fw-semibold small" for="note-name">Or name</label>
+                <input id="note-name" name="SupplierName" class="form-control" placeholder="If not in directory" />
+            </div>
+            <div class="col-md-5">
+                <label class="form-label fw-semibold small" for="note-body">What to ask for</label>
+                <input id="note-body" name="Body" class="form-control" required maxlength="2000" placeholder="e.g. 10 iPhone 13 screens, black cases…" />
+            </div>
+            <div class="col-12">
+                <button type="submit" class="btn btn-primary fw-semibold">Save note</button>
+            </div>
+        </form>
+    </div>
+
+    @if (Model.Notes.Count == 0)
+    {
+        <div class="bk-empty py-5">
+            <p class="fw-semibold mb-1">No supplier notes yet</p>
+            <p class="small text-muted mb-0">Write what you want from each supplier before they visit.</p>
+        </div>
+    }
+    else
+    {
+        <div class="d-flex flex-column gap-2">
+            @foreach (var note in Model.Notes)
+            {
+                <div class="bk-card p-3 @(note.IsDone ? "opacity-75" : null)">
+                    <div class="d-flex flex-wrap justify-content-between gap-2">
+                        <div>
+                            <div class="fw-bold">@note.SupplierName</div>
+                            <div class="@(note.IsDone ? "text-decoration-line-through text-muted" : null)">@note.Body</div>
+                            <div class="small text-muted mt-1">@note.CreatedAtUtc.ToLocalTime().ToString("g", money)</div>
+                        </div>
+                        <div class="d-flex gap-1 align-items-start">
+                            <form asp-action="ToggleSupplierNote" method="post">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="id" value="@note.Id" />
+                                <button type="submit" class="btn btn-sm @(note.IsDone ? "btn-outline-secondary" : "btn-outline-success") fw-semibold">
+                                    @(note.IsDone ? "Reopen" : "Done")
+                                </button>
+                            </form>
+                            <form asp-action="DeleteSupplierNote" method="post" onsubmit="return confirm('Remove this note?');">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="id" value="@note.Id" />
+                                <button type="submit" class="btn btn-sm btn-outline-danger" title="Delete"><i class="bi bi-trash3" aria-hidden="true"></i></button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+</div>

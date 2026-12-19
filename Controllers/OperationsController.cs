@@ -63,8 +63,7 @@ public sealed class OperationsController : Controller
             .CountAsync(p => p.StockQuantity <= LowStockThreshold, cancellationToken);
 
         var openPo = await _db.PurchaseOrders.AsNoTracking()
-            .CountAsync(po => po.Status != PurchaseOrderStatus.Received && po.Status != PurchaseOrderStatus.Cancelled,
-                cancellationToken);
+            .CountAsync(po => po.Status == PurchaseOrderStatus.Open, cancellationToken);
 
         var movementsMtd = await _db.InventoryMovements.AsNoTracking()
             .CountAsync(m => m.CreatedAtUtc >= monthStart, cancellationToken);
@@ -220,7 +219,10 @@ public sealed class OperationsController : Controller
                 g.Key,
                 Count = g.Count(),
                 NetUnits = g.Sum(m => m.QuantityDelta),
-                TotalCost = g.Sum(m => m.TotalCost)
+                // Signed inventory value: outflows negative, inflows positive.
+                TotalCost = g.Sum(m => m.QuantityDelta == 0
+                    ? 0m
+                    : (m.QuantityDelta > 0 ? m.TotalCost : -m.TotalCost))
             })
             .ToListAsync(cancellationToken))
             .Select(g => new InsightsMovementSummaryRowViewModel
@@ -361,16 +363,21 @@ public sealed class OperationsController : Controller
         var (monthStart, _, _) = CurrentMonthPeriod();
 
         var openOrders = await _db.PurchaseOrders.AsNoTracking()
-            .Where(po => po.Status != PurchaseOrderStatus.Received && po.Status != PurchaseOrderStatus.Cancelled)
+            .Where(po => po.Status == PurchaseOrderStatus.Open)
             .Include(po => po.Lines)
             .ToListAsync(cancellationToken);
 
-        var draftCount = openOrders.Count(po => po.Status == PurchaseOrderStatus.Draft);
-        var openValue = openOrders.Sum(po => po.Lines.Sum(l => l.UnitCost * l.QuantityOrdered));
+        var draftCount = await _db.PurchaseOrders.AsNoTracking()
+            .CountAsync(po => po.Status == PurchaseOrderStatus.Draft, cancellationToken);
+        var openValue = openOrders.Sum(po => po.Lines.Sum(l => l.UnitCost * Math.Max(0, l.QuantityOrdered - l.QuantityReceived)));
 
-        var receivedMtd = await _db.PurchaseOrders.AsNoTracking()
-            .CountAsync(po => po.Status == PurchaseOrderStatus.Received && po.ModifiedAtUtc >= monthStart,
-                cancellationToken);
+        // Receipt events this month (Purchase movements), not last-touched PO rows.
+        var receivedMtd = await _db.InventoryMovements.AsNoTracking()
+            .Where(m => m.Type == InventoryMovementType.Purchase && m.CreatedAtUtc >= monthStart)
+            .Select(m => m.SourceReference)
+            .Where(r => r != null && r != "")
+            .Distinct()
+            .CountAsync(cancellationToken);
 
         var recentRaw = await _db.PurchaseOrders.AsNoTracking()
             .Include(po => po.Lines)
@@ -403,7 +410,7 @@ public sealed class OperationsController : Controller
     {
         ViewData["Title"] = "Stock movement";
         ViewData["Module"] = "Admin";
-        ViewData["ModuleSubtitle"] = "Inventory adjustments, receipts, and transfers MTD.";
+        ViewData["ModuleSubtitle"] = "Inventory movements month to date (signed cost = inventory value in/out).";
 
         var (monthStart, _, periodLabel) = CurrentMonthPeriod();
 
@@ -415,7 +422,9 @@ public sealed class OperationsController : Controller
                 g.Key,
                 Count = g.Count(),
                 NetUnits = g.Sum(m => m.QuantityDelta),
-                TotalCost = g.Sum(m => m.TotalCost)
+                TotalCost = g.Sum(m => m.QuantityDelta == 0
+                    ? 0m
+                    : (m.QuantityDelta > 0 ? m.TotalCost : -m.TotalCost))
             })
             .ToListAsync(cancellationToken))
             .Select(g => new InsightsMovementSummaryRowViewModel

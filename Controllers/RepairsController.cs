@@ -45,7 +45,7 @@ public sealed class RepairsController : Controller
             .CountAsync(t => t.Status == RepairTicketStatus.Delivered, cancellationToken);
 
         var openPos = await _db.PurchaseOrders.AsNoTracking()
-            .CountAsync(po => po.Status != PurchaseOrderStatus.Received && po.Status != PurchaseOrderStatus.Cancelled, cancellationToken);
+            .CountAsync(po => po.Status == PurchaseOrderStatus.Open, cancellationToken);
 
         return View(new RepairsIndexViewModel
         {

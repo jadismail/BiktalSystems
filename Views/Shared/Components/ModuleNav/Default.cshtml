@@ -1,41 +1,143 @@
 @model Biktal.WebMVC.ViewComponents.ModuleNavViewModel
-<nav class="bk-subnav" aria-label="Section navigation">
-    @foreach (var link in Model.Links)
-    {
-        var controller = link.Controller ?? Model.Controller;
-        var isActive = string.Equals(link.Action, Model.ActiveAction, StringComparison.OrdinalIgnoreCase)
-            && string.Equals(controller, Model.Controller, StringComparison.OrdinalIgnoreCase)
-            || (string.Equals(link.Action, "Index", StringComparison.OrdinalIgnoreCase)
-                && string.Equals(controller, "Installments", StringComparison.OrdinalIgnoreCase)
-                && string.Equals(Model.Controller, "Installments", StringComparison.OrdinalIgnoreCase)
-                && (string.Equals(Model.ActiveAction, "Detail", StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(Model.ActiveAction, "New", StringComparison.OrdinalIgnoreCase)))
-            || (string.Equals(link.Action, "Index", StringComparison.OrdinalIgnoreCase)
-                && string.Equals(controller, "Katsh", StringComparison.OrdinalIgnoreCase)
-                && string.Equals(Model.Controller, "Katsh", StringComparison.OrdinalIgnoreCase)
-                && IsKatshVoucherAction(Model.ActiveAction))
-            || (string.Equals(link.Action, "Airtime", StringComparison.OrdinalIgnoreCase)
-                && string.Equals(controller, "Katsh", StringComparison.OrdinalIgnoreCase)
-                && string.Equals(Model.Controller, "Katsh", StringComparison.OrdinalIgnoreCase)
-                && IsKatshAirtimeAction(Model.ActiveAction))
-            || (string.Equals(link.Action, "CreditsOnMobile", StringComparison.OrdinalIgnoreCase)
-                && string.Equals(controller, "Katsh", StringComparison.OrdinalIgnoreCase)
-                && string.Equals(Model.Controller, "Katsh", StringComparison.OrdinalIgnoreCase)
-                && IsKatshMobileCreditsAction(Model.ActiveAction))
-            || (string.Equals(link.Action, "ValidityDays", StringComparison.OrdinalIgnoreCase)
-                && string.Equals(controller, "Katsh", StringComparison.OrdinalIgnoreCase)
-                && string.Equals(Model.Controller, "Katsh", StringComparison.OrdinalIgnoreCase)
-                && IsKatshValidityDaysAction(Model.ActiveAction))
-            || (string.Equals(link.Action, "Balance", StringComparison.OrdinalIgnoreCase)
-                && string.Equals(controller, "Katsh", StringComparison.OrdinalIgnoreCase)
-                && string.Equals(Model.Controller, "Katsh", StringComparison.OrdinalIgnoreCase)
-                && IsKatshBalanceAction(Model.ActiveAction));
-        <a asp-controller="@controller" asp-action="@link.Action"
-           class="bk-subnav-link @(isActive ? "is-active" : null)">@link.Label</a>
-    }
-</nav>
+@if (Model.ShowInventoryExcel)
+{
+    <div class="bk-inv-nav">
+        <div class="bk-inv-nav__side">
+            <p class="bk-landing-badge bk-inv-nav__title">Inventory</p>
+        </div>
+        <nav class="bk-inv-nav__bar" aria-label="Section navigation">
+            @foreach (var link in Model.Links)
+            {
+                var controller = link.Controller ?? Model.Controller;
+                var isActive = IsMainActive(link, controller);
+                var children = link.Children ?? [];
+                if (children.Count > 0)
+                {
+                    var menuId = $"bkInvMenu{link.Action}";
+                    <div class="dropdown bk-inv-nav__drop">
+                        <button type="button"
+                                class="bk-inv-nav__tab dropdown-toggle @(isActive ? "is-active" : null)"
+                                id="@menuId"
+                                data-bs-toggle="dropdown"
+                                data-bs-auto-close="true"
+                                aria-expanded="false"
+                                aria-haspopup="true">
+                            @link.Label
+                        </button>
+                        <ul class="dropdown-menu bk-inv-nav__menu" aria-labelledby="@menuId">
+                            @foreach (var child in children)
+                            {
+                                var childActive = IsSubActive(child.Action);
+                                <li>
+                                    <a asp-controller="Inventory" asp-action="@child.Action"
+                                       class="dropdown-item @(childActive ? "active" : null)"
+                                       aria-current="@(childActive ? "page" : null)">@child.Label</a>
+                                </li>
+                            }
+                        </ul>
+                    </div>
+                }
+                else
+                {
+                    <a asp-controller="@controller" asp-action="@link.Action"
+                       class="bk-inv-nav__tab @(isActive ? "is-active" : null)"
+                       aria-current="@(isActive ? "page" : null)">@link.Label</a>
+                }
+            }
+        </nav>
+        <div class="bk-inv-nav__side bk-inv-nav__side--end">
+            <a asp-controller="Inventory" asp-action="Import"
+               class="bk-inv-nav__excel @(string.Equals(Model.ActiveAction, "Import", StringComparison.OrdinalIgnoreCase) ? "is-active" : null)"
+               title="Import / export Excel"
+               aria-label="Import or export Excel">
+                <i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i>
+            </a>
+        </div>
+    </div>
+}
+else
+{
+    <nav class="bk-subnav" aria-label="Section navigation">
+        @foreach (var link in Model.Links)
+        {
+            var controller = link.Controller ?? Model.Controller;
+            var isActive = IsMainActive(link, controller);
+            <a asp-controller="@controller" asp-action="@link.Action"
+               class="bk-subnav-link @(isActive ? "is-active" : null)">@link.Label</a>
+        }
+    </nav>
+}
 
 @functions {
+    private bool IsMainActive(Biktal.WebMVC.ViewComponents.ModuleNavLink link, string controller)
+    {
+        if (!string.Equals(controller, Model.Controller, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        if (string.Equals(Model.Controller, "Inventory", StringComparison.OrdinalIgnoreCase))
+        {
+            if (string.Equals(link.Action, "Products", StringComparison.OrdinalIgnoreCase))
+                return IsProductAction(Model.ActiveAction);
+            if (string.Equals(link.Action, "PurchaseOrders", StringComparison.OrdinalIgnoreCase))
+                return IsPurchaseAction(Model.ActiveAction);
+            if (string.Equals(link.Action, "Returns", StringComparison.OrdinalIgnoreCase))
+                return string.Equals(Model.ActiveAction, "Returns", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(Model.ActiveAction, "Movements", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(Model.ActiveAction, "CreateMovement", StringComparison.OrdinalIgnoreCase);
+            if (string.Equals(link.Action, "Stock", StringComparison.OrdinalIgnoreCase))
+                return string.Equals(Model.ActiveAction, "Stock", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(Model.ActiveAction, "Warehouses", StringComparison.OrdinalIgnoreCase);
+        }
+
+        var isActive = string.Equals(link.Action, Model.ActiveAction, StringComparison.OrdinalIgnoreCase);
+        if (isActive)
+            return true;
+
+        if (string.Equals(link.Action, "Index", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(controller, "Installments", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(Model.Controller, "Installments", StringComparison.OrdinalIgnoreCase)
+            && (string.Equals(Model.ActiveAction, "Detail", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(Model.ActiveAction, "New", StringComparison.OrdinalIgnoreCase)))
+            return true;
+
+        if (string.Equals(controller, "Katsh", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(Model.Controller, "Katsh", StringComparison.OrdinalIgnoreCase))
+        {
+            if (string.Equals(link.Action, "Index", StringComparison.OrdinalIgnoreCase) && IsKatshVoucherAction(Model.ActiveAction))
+                return true;
+            if (string.Equals(link.Action, "Airtime", StringComparison.OrdinalIgnoreCase) && IsKatshAirtimeAction(Model.ActiveAction))
+                return true;
+            if (string.Equals(link.Action, "CreditsOnMobile", StringComparison.OrdinalIgnoreCase) && IsKatshMobileCreditsAction(Model.ActiveAction))
+                return true;
+            if (string.Equals(link.Action, "ValidityDays", StringComparison.OrdinalIgnoreCase) && IsKatshValidityDaysAction(Model.ActiveAction))
+                return true;
+            if (string.Equals(link.Action, "Balance", StringComparison.OrdinalIgnoreCase) && IsKatshBalanceAction(Model.ActiveAction))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static bool IsSubActive(string linkAction, string? activeAction)
+    {
+        if (string.Equals(linkAction, activeAction, StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (string.Equals(linkAction, "UsedDevices", StringComparison.OrdinalIgnoreCase))
+            return activeAction is "NewUsedDevice" or "EditUsedDevice" or "UsedDevice" or "SaveUsedDevice";
+        if (string.Equals(linkAction, "PurchaseOrders", StringComparison.OrdinalIgnoreCase))
+            return string.Equals(activeAction, "PurchaseOrderDetail", StringComparison.OrdinalIgnoreCase);
+        return false;
+    }
+
+    private bool IsSubActive(string linkAction) => IsSubActive(linkAction, Model.ActiveAction);
+
+    private static bool IsProductAction(string? action) =>
+        action is "Products" or "UsedDevices" or "NewUsedDevice" or "EditUsedDevice" or "UsedDevice"
+            or "SaveUsedDevice" or "Categories" or "Brands" or "Import";
+
+    private static bool IsPurchaseAction(string? action) =>
+        action is "PurchaseOrders" or "PurchaseOrderDetail" or "SupplierNotes" or "Suppliers";
+
     private static bool IsKatshVoucherAction(string? action) =>
         string.Equals(action, "Touch", StringComparison.OrdinalIgnoreCase)
         || string.Equals(action, "Alfa", StringComparison.OrdinalIgnoreCase)
