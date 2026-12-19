@@ -6213,7 +6213,8 @@ body.bk-page-inventory .bk-main {
   font-size: 1.2rem;
 }
 
-#bk-delete-supplier-modal .modal-dialog {
+#bk-delete-supplier-modal .modal-dialog,
+#bk-delete-customer-modal .modal-dialog {
   max-width: 26rem;
 }
 
@@ -6543,6 +6544,39 @@ body.bk-page-inventory .bk-main {
 }
 
 .bk-products-col-actions {
+  width: 5.75rem;
+}
+
+.bk-customers-table {
+  table-layout: fixed;
+  width: 100%;
+}
+
+.bk-customers-col-name {
+  width: 28%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.bk-customers-col-phone {
+  width: 18%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bk-customers-col-email {
+  width: 26%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bk-customers-col-loyalty {
+  width: 14%;
+}
+
+.bk-customers-col-actions {
   width: 5.75rem;
 }
 

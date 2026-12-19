@@ -67,6 +67,8 @@ public sealed class CrmCustomerListRowViewModel
     public int LoyaltyPoints { get; init; }
 
     public bool IsActive { get; init; }
+
+    public int InstallmentPlanCount { get; init; }
 }
 
 public sealed class CrmCustomersPageViewModel
@@ -78,9 +80,9 @@ public sealed class CrmCustomersPageViewModel
     public bool OpenAddModal { get; init; }
 }
 
-public sealed class CreateCrmCustomerFormModel : IValidatableObject
+public sealed class CreateCrmCustomerFormModel
 {
-    [Required(ErrorMessage = "Name is required.")]
+    [Required(ErrorMessage = "Full name is required.")]
     [StringLength(256, MinimumLength = 1)]
     [Display(Name = "Full name")]
     public string FullName { get; set; } = string.Empty;
@@ -93,30 +95,13 @@ public sealed class CreateCrmCustomerFormModel : IValidatableObject
     [EmailAddress]
     [Display(Name = "Email")]
     public string? Email { get; set; }
-
-    [StringLength(256)]
-    [Display(Name = "Company")]
-    public string? Company { get; set; }
-
-    [StringLength(4000)]
-    [Display(Name = "Notes")]
-    public string? Notes { get; set; }
-
-    [Display(Name = "Marketing opt-in")]
-    public bool MarketingOptIn { get; set; } = true;
-
-    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
-    {
-        if (string.IsNullOrWhiteSpace(Phone) && string.IsNullOrWhiteSpace(Email))
-            yield return new ValidationResult("Enter at least a phone number or an email.", new[] { nameof(Phone), nameof(Email) });
-    }
 }
 
-public sealed class EditCrmCustomerFormModel : IValidatableObject
+public sealed class EditCrmCustomerFormModel
 {
     public Guid Id { get; set; }
 
-    [Required(ErrorMessage = "Name is required.")]
+    [Required(ErrorMessage = "Full name is required.")]
     [StringLength(256, MinimumLength = 1)]
     [Display(Name = "Full name")]
     public string FullName { get; set; } = string.Empty;
@@ -144,12 +129,6 @@ public sealed class EditCrmCustomerFormModel : IValidatableObject
     [Display(Name = "Loyalty points")]
     [Range(0, 9_999_999)]
     public int LoyaltyPoints { get; set; }
-
-    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
-    {
-        if (string.IsNullOrWhiteSpace(Phone) && string.IsNullOrWhiteSpace(Email))
-            yield return new ValidationResult("Enter at least a phone number or an email.", new[] { nameof(Phone), nameof(Email) });
-    }
 }
 
 public sealed class CrmCustomerDetailPageViewModel

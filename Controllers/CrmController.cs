@@ -45,6 +45,9 @@ public sealed class CrmController : Controller
         [Bind(Prefix = nameof(CrmCustomersPageViewModel.CreateForm))] CreateCrmCustomerFormModel model,
         CancellationToken cancellationToken)
     {
+        if (string.IsNullOrWhiteSpace(model.FullName))
+            ModelState.AddModelError(nameof(model.FullName), "Full name is required.");
+
         if (!ModelState.IsValid)
         {
             PrefixCreateFormModelState();
@@ -56,10 +59,10 @@ public sealed class CrmController : Controller
             FullName = model.FullName.Trim(),
             Phone = string.IsNullOrWhiteSpace(model.Phone) ? null : model.Phone.Trim(),
             Email = string.IsNullOrWhiteSpace(model.Email) ? null : model.Email.Trim(),
-            Company = string.IsNullOrWhiteSpace(model.Company) ? null : model.Company.Trim(),
-            Notes = string.IsNullOrWhiteSpace(model.Notes) ? null : model.Notes.Trim(),
+            Company = null,
+            Notes = null,
             LoyaltyPoints = 0,
-            MarketingOptIn = model.MarketingOptIn,
+            MarketingOptIn = false,
             IsActive = true,
             CreatedAtUtc = DateTimeOffset.UtcNow
         });
@@ -95,8 +98,11 @@ public sealed class CrmController : Controller
 
     [HttpPost]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> UpdateCustomer(EditCrmCustomerFormModel model, CancellationToken cancellationToken)
+    public async Task<IActionResult> UpdateCustomer([Bind(Prefix = "Form")] EditCrmCustomerFormModel model, CancellationToken cancellationToken)
     {
+        if (string.IsNullOrWhiteSpace(model.FullName))
+            ModelState.AddModelError(nameof(model.FullName), "Full name is required.");
+
         if (!ModelState.IsValid)
             return View("Customer", new CrmCustomerDetailPageViewModel { Form = model });
 
@@ -147,6 +153,30 @@ public sealed class CrmController : Controller
         await _db.SaveChangesAsync(cancellationToken);
 
         TempData["CrmMessage"] = $"{c.FullName} is active again.";
+        return RedirectToAction(nameof(Customers));
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> DeleteCustomer(Guid id, CancellationToken cancellationToken)
+    {
+        var c = await _db.CrmCustomers.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
+        if (c is null)
+            return RedirectToAction(nameof(Customers));
+
+        var planCount = await _db.CustomerInstallmentPlans.CountAsync(p => p.CrmCustomerId == id, cancellationToken);
+        if (planCount > 0)
+        {
+            TempData["CrmError"] =
+                $"Cannot delete {c.FullName} — {planCount} debit plan(s) still reference this customer.";
+            return RedirectToAction(nameof(Customers));
+        }
+
+        var name = c.FullName;
+        _db.CrmCustomers.Remove(c);
+        await _db.SaveChangesAsync(cancellationToken);
+
+        TempData["CrmMessage"] = $"{name} was deleted.";
         return RedirectToAction(nameof(Customers));
     }
 
@@ -320,7 +350,8 @@ public sealed class CrmController : Controller
                 Phone = c.Phone,
                 Email = c.Email,
                 LoyaltyPoints = c.LoyaltyPoints,
-                IsActive = c.IsActive
+                IsActive = c.IsActive,
+                InstallmentPlanCount = _db.CustomerInstallmentPlans.Count(p => p.CrmCustomerId == c.Id)
             })
             .ToListAsync(cancellationToken);
 

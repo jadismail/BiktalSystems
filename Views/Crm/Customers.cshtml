@@ -25,29 +25,53 @@
         </div>
     }
 
-    <div class="bk-crm-toolbar mb-3">
-        <button type="button" class="btn btn-primary fw-semibold" data-bs-toggle="modal" data-bs-target="#bk-add-customer-modal" id="bk-open-add-customer">
-            <i class="bi bi-person-plus me-1" aria-hidden="true"></i>Add customer
+    <div class="bk-inv-toolbar bk-products-toolbar bk-card p-3 p-md-4 mb-4 d-flex flex-wrap align-items-center justify-content-between gap-3">
+        <div class="flex-grow-1 min-w-0">
+            <div class="d-flex flex-wrap align-items-center gap-2 gap-md-3">
+                <p class="small text-muted mb-0 fw-semibold">
+                    <strong>@Model.Customers.Count</strong> @(Model.Customers.Count == 1 ? "customer" : "customers")
+                </p>
+                @if (Model.Customers.Count > 0)
+                {
+                    var activeCount = Model.Customers.Count(c => c.IsActive);
+                    <div class="bk-products-stat" role="status" title="Customers currently marked active.">
+                        <i class="bi bi-people bk-products-stat-icon" aria-hidden="true"></i>
+                        <div class="bk-products-stat-body">
+                            <span class="bk-products-stat-label">Active</span>
+                            <span class="bk-products-stat-value font-monospace">@activeCount.ToString("N0", CultureInfo.InvariantCulture)</span>
+                        </div>
+                    </div>
+                }
+            </div>
+        </div>
+        <button type="button" class="btn btn-primary fw-semibold px-4" data-bs-toggle="modal" data-bs-target="#bk-add-customer-modal" id="bk-open-add-customer">
+            <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Add customer
         </button>
     </div>
 
-    <div class="bk-table-wrap bk-crm-table">
+    <div class="bk-table-wrap bk-products-table-wrap bk-customers-table-wrap">
         <div class="table-responsive">
-            <table class="table table-hover align-middle mb-0">
+            <table class="table table-hover align-middle mb-0 bk-products-table bk-customers-table">
                 <thead class="table-light">
                     <tr>
-                        <th scope="col">Name</th>
-                        <th scope="col">Phone</th>
-                        <th scope="col">Email</th>
-                        <th class="text-end" scope="col">Loyalty points</th>
-                        <th class="text-end" scope="col" style="width:10rem">Actions</th>
+                        <th class="bk-customers-col-name" scope="col">Name</th>
+                        <th class="bk-customers-col-phone" scope="col">Phone</th>
+                        <th class="bk-customers-col-email" scope="col">Email</th>
+                        <th class="text-end bk-customers-col-loyalty" scope="col">Loyalty points</th>
+                        <th class="text-end bk-customers-col-actions" scope="col">Actions</th>
                     </tr>
                 </thead>
                 <tbody>
                     @if (Model.Customers.Count == 0)
                     {
                         <tr>
-                            <td colspan="5"><div class="bk-empty">No customers yet — add your first profile.</div></td>
+                            <td colspan="5">
+                                <div class="bk-empty py-5">
+                                    <i class="bi bi-people d-block fs-1 mb-2 opacity-50" aria-hidden="true"></i>
+                                    <p class="fw-semibold mb-1">No customers yet</p>
+                                    <p class="small text-muted mb-0">Click <strong>Add customer</strong> to open the form and create your first profile.</p>
+                                </div>
+                            </td>
                         </tr>
                     }
                     else
@@ -55,34 +79,59 @@
                         foreach (var row in Model.Customers)
                         {
                             <tr class="@(!row.IsActive ? "opacity-75" : null)">
-                                <td class="fw-semibold">
+                                <td class="fw-semibold bk-customers-col-name">
                                     <a asp-action="Customer" asp-route-id="@row.Id" class="text-decoration-none">@row.FullName</a>
                                     @if (!row.IsActive)
                                     {
-                                        <span class="badge text-bg-secondary ms-1">Inactive</span>
+                                        <span class="badge rounded-pill text-bg-light border ms-1">Inactive</span>
                                     }
                                 </td>
-                                <td class="small">@(string.IsNullOrWhiteSpace(row.Phone) ? "—" : row.Phone)</td>
-                                <td class="small">@(string.IsNullOrWhiteSpace(row.Email) ? "—" : row.Email)</td>
-                                <td class="text-end font-monospace fw-semibold">@row.LoyaltyPoints.ToString("N0", CultureInfo.InvariantCulture)</td>
-                                <td class="text-end">
-                                    <a asp-action="Customer" asp-route-id="@row.Id" class="btn btn-sm btn-outline-primary fw-semibold">Edit</a>
-                                    @if (row.IsActive)
+                                <td class="small bk-customers-col-phone">
+                                    @if (string.IsNullOrWhiteSpace(row.Phone))
                                     {
-                                        <form asp-action="DeactivateCustomer" method="post" class="d-inline" onsubmit="return confirm('Mark this customer inactive?');">
-                                            @Html.AntiForgeryToken()
-                                            <input type="hidden" name="id" value="@row.Id" />
-                                            <button type="submit" class="btn btn-sm btn-outline-secondary">Deactivate</button>
-                                        </form>
+                                        <span class="text-muted">—</span>
                                     }
                                     else
                                     {
-                                        <form asp-action="ReactivateCustomer" method="post" class="d-inline">
-                                            @Html.AntiForgeryToken()
-                                            <input type="hidden" name="id" value="@row.Id" />
-                                            <button type="submit" class="btn btn-sm btn-outline-success">Reactivate</button>
-                                        </form>
+                                        @row.Phone
                                     }
+                                </td>
+                                <td class="small bk-customers-col-email" title="@row.Email">
+                                    @if (string.IsNullOrWhiteSpace(row.Email))
+                                    {
+                                        <span class="text-muted">—</span>
+                                    }
+                                    else
+                                    {
+                                        @row.Email
+                                    }
+                                </td>
+                                <td class="text-end font-monospace small fw-semibold bk-customers-col-loyalty">@row.LoyaltyPoints.ToString("N0", CultureInfo.InvariantCulture)</td>
+                                <td class="text-end bk-customers-col-actions">
+                                    <div class="d-inline-flex gap-1 justify-content-end">
+                                        <a asp-action="Customer" asp-route-id="@row.Id" class="btn btn-sm btn-outline-primary" title="Edit @row.FullName">
+                                            <i class="bi bi-pencil" aria-hidden="true"></i>
+                                            <span class="visually-hidden">Edit</span>
+                                        </a>
+                                        @if (row.InstallmentPlanCount > 0)
+                                        {
+                                            <button type="button" class="btn btn-sm btn-outline-secondary" disabled title="Customers with debit plans cannot be deleted.">
+                                                <i class="bi bi-trash" aria-hidden="true"></i>
+                                                <span class="visually-hidden">Delete @row.FullName</span>
+                                            </button>
+                                        }
+                                        else
+                                        {
+                                            <form asp-action="DeleteCustomer" method="post" class="d-inline" data-bk-customer-delete data-customer-name="@row.FullName">
+                                                @Html.AntiForgeryToken()
+                                                <input type="hidden" name="id" value="@row.Id" />
+                                                <button type="submit" class="btn btn-sm btn-outline-danger" title="Delete @row.FullName">
+                                                    <i class="bi bi-trash" aria-hidden="true"></i>
+                                                    <span class="visually-hidden">Delete</span>
+                                                </button>
+                                            </form>
+                                        }
+                                    </div>
                                 </td>
                             </tr>
                         }
@@ -94,7 +143,7 @@
 </div>
 
 <div class="modal fade" id="bk-add-customer-modal" tabindex="-1" aria-labelledby="bk-add-customer-modal-title" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
         <div class="modal-content border-0 shadow-lg">
             <div class="modal-header border-0 pb-0">
                 <h2 class="modal-title h5 fw-bold" id="bk-add-customer-modal-title">Add customer</h2>
@@ -110,7 +159,7 @@
                     <div class="row g-3">
                         <div class="col-12">
                             <label asp-for="CreateForm.FullName" class="form-label small fw-bold"></label>
-                            <input asp-for="CreateForm.FullName" class="form-control" autocomplete="name" />
+                            <input asp-for="CreateForm.FullName" class="form-control" autocomplete="name" required />
                             <span asp-validation-for="CreateForm.FullName" class="text-danger small d-block mt-1"></span>
                         </div>
                         <div class="col-md-6">
@@ -123,22 +172,7 @@
                             <input asp-for="CreateForm.Email" class="form-control" autocomplete="email" />
                             <span asp-validation-for="CreateForm.Email" class="text-danger small d-block mt-1"></span>
                         </div>
-                        <div class="col-12">
-                            <label asp-for="CreateForm.Company" class="form-label small fw-bold"></label>
-                            <input asp-for="CreateForm.Company" class="form-control" />
-                        </div>
-                        <div class="col-12">
-                            <label asp-for="CreateForm.Notes" class="form-label small fw-bold"></label>
-                            <textarea asp-for="CreateForm.Notes" class="form-control" rows="3"></textarea>
-                        </div>
-                        <div class="col-12">
-                            <div class="form-check">
-                                <input asp-for="CreateForm.MarketingOptIn" class="form-check-input" />
-                                <label asp-for="CreateForm.MarketingOptIn" class="form-check-label small fw-semibold"></label>
-                            </div>
-                        </div>
                     </div>
-                    <p class="small text-muted mt-2 mb-0">Provide at least a phone number or an email.</p>
                 </form>
             </div>
             <div class="modal-footer border-0 pt-0">
@@ -151,6 +185,7 @@
 
 @section Scripts {
     <partial name="_ValidationScriptsPartial" />
+    <script src="~/js/customer-delete.js" asp-append-version="true"></script>
     @if (Model.OpenAddModal)
     {
         <script>
