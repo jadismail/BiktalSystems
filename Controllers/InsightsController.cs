@@ -1,3 +1,4 @@
+using Biktal.Domain.Inventory;
 using Biktal.Domain.Repairs;
 using Biktal.Infrastructure.Persistence;
 using Biktal.WebMVC.Models;
@@ -57,11 +58,23 @@ public sealed class InsightsController : Controller
 
     private sealed record ExpenseRow(DateOnly ExpenseDate, decimal Amount);
 
+    private sealed record CustomerReturnRow(
+        DateTimeOffset CreatedAtUtc,
+        string MovementNumber,
+        string? SourceReference,
+        string ProductName,
+        decimal Revenue,
+        decimal Cost,
+        int Quantity,
+        string Category,
+        string BrandName);
+
     private sealed record PeriodData(
         List<PosSaleRow> PosSales,
         List<PosLineRow> PosLines,
         List<RepairRow> Repairs,
-        List<ExpenseRow> Expenses);
+        List<ExpenseRow> Expenses,
+        List<CustomerReturnRow> CustomerReturns);
 
     private async Task<PeriodData> LoadPeriodAsync(
         DateTimeOffset startUtc,
@@ -104,7 +117,151 @@ public sealed class InsightsController : Controller
             .Select(e => new ExpenseRow(e.ExpenseDate, e.Amount))
             .ToListAsync(cancellationToken);
 
-        return new PeriodData(posSales, posLines, repairs, expenses);
+        var customerReturns = await LoadCustomerReturnsAsync(startUtc, endUtc, cancellationToken);
+
+        return new PeriodData(posSales, posLines, repairs, expenses, customerReturns);
+    }
+
+    private async Task<List<CustomerReturnRow>> LoadCustomerReturnsAsync(
+        DateTimeOffset startUtc,
+        DateTimeOffset endUtc,
+        CancellationToken cancellationToken)
+    {
+        var movements = await (
+            from movement in _db.InventoryMovements.AsNoTracking()
+            join product in _db.CatalogProducts.AsNoTracking() on movement.CatalogProductId equals product.Id into products
+            from product in products.DefaultIfEmpty()
+            join brand in _db.CatalogBrands.AsNoTracking() on product!.BrandId equals brand.Id into brands
+            from brand in brands.DefaultIfEmpty()
+            where movement.Type == InventoryMovementType.CustomerReturn
+                  && movement.CreatedAtUtc >= startUtc
+                  && movement.CreatedAtUtc < endUtc
+            select new
+            {
+                movement.CreatedAtUtc,
+                movement.MovementNumber,
+                movement.SourceReference,
+                ProductName = movement.ProductName ?? (product != null ? product.Name : "Returned product"),
+                movement.CatalogProductId,
+                movement.Quantity,
+                movement.TotalCost,
+                movement.JournalEntryId,
+                Category = product != null ? product.Category : "Uncategorized",
+                BrandName = brand != null ? brand.Name : "No brand"
+            })
+            .ToListAsync(cancellationToken);
+
+        if (movements.Count == 0)
+            return [];
+
+        var journalIds = movements
+            .Where(m => m.JournalEntryId is Guid)
+            .Select(m => m.JournalEntryId!.Value)
+            .Distinct()
+            .ToList();
+
+        var refundByJournal = journalIds.Count == 0
+            ? new Dictionary<Guid, decimal>()
+            : await (
+                from line in _db.JournalEntryLines.AsNoTracking()
+                join account in _db.GeneralLedgerAccounts.AsNoTracking() on line.GeneralLedgerAccountId equals account.Id
+                where journalIds.Contains(line.JournalEntryId) && account.AccountCode == "4000"
+                group line by line.JournalEntryId
+                into g
+                select new { JournalEntryId = g.Key, Refund = g.Sum(x => x.DebitAmount) })
+                .ToDictionaryAsync(x => x.JournalEntryId, x => x.Refund, cancellationToken);
+
+        var saleNumbers = movements
+            .Select(m => m.SourceReference)
+            .Where(r => !string.IsNullOrWhiteSpace(r))
+            .Select(r => r!.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var saleLines = saleNumbers.Count == 0
+            ? []
+            : await (
+                from line in _db.PosSaleLines.AsNoTracking()
+                join sale in _db.PosSales.AsNoTracking() on line.PosSaleId equals sale.Id
+                where saleNumbers.Contains(sale.SaleNumber)
+                select new
+                {
+                    sale.SaleNumber,
+                    line.CatalogProductId,
+                    line.Quantity,
+                    line.UnitPrice,
+                    line.LineTotal
+                })
+                .ToListAsync(cancellationToken);
+
+        return movements.Select(m =>
+        {
+            var refund = m.JournalEntryId is Guid journalId && refundByJournal.TryGetValue(journalId, out var posted)
+                ? posted
+                : 0m;
+            if (refund <= 0m && !string.IsNullOrWhiteSpace(m.SourceReference) && m.CatalogProductId is Guid productId)
+            {
+                var saleLine = saleLines.FirstOrDefault(l =>
+                    string.Equals(l.SaleNumber, m.SourceReference.Trim(), StringComparison.OrdinalIgnoreCase)
+                    && l.CatalogProductId == productId);
+                if (saleLine is not null)
+                {
+                    var unit = saleLine.Quantity > 0 ? saleLine.LineTotal / saleLine.Quantity : saleLine.UnitPrice;
+                    refund = unit * m.Quantity;
+                }
+            }
+
+            return new CustomerReturnRow(
+                m.CreatedAtUtc,
+                m.MovementNumber,
+                m.SourceReference,
+                m.ProductName,
+                refund,
+                m.TotalCost,
+                m.Quantity,
+                string.IsNullOrWhiteSpace(m.Category) ? "Uncategorized" : m.Category,
+                string.IsNullOrWhiteSpace(m.BrandName) ? "No brand" : m.BrandName);
+        }).ToList();
+    }
+
+    private static decimal NetPosRevenue(PeriodData data) =>
+        data.PosSales.Sum(x => x.TotalAmount) - data.CustomerReturns.Sum(x => x.Revenue);
+
+    private static decimal NetProductCost(PeriodData data) =>
+        data.PosLines.Sum(x => x.LineCostTotal) - data.CustomerReturns.Sum(x => x.Cost);
+
+    private static List<InsightsBreakdownRowViewModel> ApplyReturnsToBreakdown(
+        List<InsightsBreakdownRowViewModel> rows,
+        IEnumerable<CustomerReturnRow> returns,
+        Func<CustomerReturnRow, string> keySelector)
+    {
+        var map = rows.ToDictionary(
+            r => r.Label,
+            r => new InsightsBreakdownRowViewModel
+            {
+                Label = r.Label,
+                Revenue = r.Revenue,
+                Cost = r.Cost,
+                UnitsSold = r.UnitsSold
+            },
+            StringComparer.OrdinalIgnoreCase);
+
+        foreach (var group in returns.GroupBy(keySelector, StringComparer.OrdinalIgnoreCase))
+        {
+            var label = string.IsNullOrWhiteSpace(group.Key) ? "Uncategorized" : group.Key;
+            map.TryGetValue(label, out var existing);
+            map[label] = new InsightsBreakdownRowViewModel
+            {
+                Label = existing?.Label ?? label,
+                Revenue = (existing?.Revenue ?? 0m) - group.Sum(x => x.Revenue),
+                Cost = (existing?.Cost ?? 0m) - group.Sum(x => x.Cost),
+                UnitsSold = (existing?.UnitsSold ?? 0) - group.Sum(x => x.Quantity)
+            };
+        }
+
+        return map.Values
+            .OrderByDescending(x => x.Revenue)
+            .ToList();
     }
 
     private static List<InsightsBreakdownRowViewModel> BuildBreakdown(
@@ -209,8 +366,8 @@ public sealed class InsightsController : Controller
         var katsh = ToUsdSales(await _katshSales.GetByDateAsync(day, cancellationToken), lbpPerUsd);
         var (katshRevenue, katshCost, katshCount) = SumKatsh(katsh);
 
-        var posSalesTotal = data.PosSales.Sum(x => x.TotalAmount);
-        var productCost = data.PosLines.Sum(x => x.LineCostTotal);
+        var posSalesTotal = NetPosRevenue(data);
+        var productCost = NetProductCost(data);
         var repairRevenue = data.Repairs.Sum(x => x.Revenue);
         var repairCost = data.Repairs.Sum(x => x.PartsCost);
         var totalRevenue = posSalesTotal + repairRevenue + katshRevenue;
@@ -220,16 +377,18 @@ public sealed class InsightsController : Controller
         for (var hour = 0; hour < 24; hour++)
         {
             var posInHour = data.PosSales.Where(s => s.CompletedAtUtc.ToLocalTime().Hour == hour).ToList();
+            var returnsInHour = data.CustomerReturns.Where(r => r.CreatedAtUtc.ToLocalTime().Hour == hour).ToList();
             var repairsInHour = data.Repairs.Where(r => r.ModifiedAtUtc.ToLocalTime().Hour == hour).ToList();
             var katshInHour = katsh.Where(s => s.SoldAtUtc.ToLocalTime().Hour == hour).ToList();
             var revenue = posInHour.Sum(s => s.TotalAmount)
+                - returnsInHour.Sum(r => r.Revenue)
                 + repairsInHour.Sum(r => r.Revenue)
                 + katshInHour.Sum(s => s.RevenueUsd);
             hourly.Add(new InsightsBarBucketViewModel
             {
                 Label = new DateTime(2000, 1, 1, hour, 0, 0).ToString("h tt"),
                 Revenue = revenue,
-                Count = posInHour.Count + repairsInHour.Count + katshInHour.Count
+                Count = posInHour.Count + returnsInHour.Count + repairsInHour.Count + katshInHour.Count
             });
         }
 
@@ -278,7 +437,17 @@ public sealed class InsightsController : Controller
             Amount = s.RevenueUsd
         });
 
-        var records = posRecords.Concat(repairRecords).Concat(katshRecords)
+        var returnRecords = data.CustomerReturns.Select(r => new InsightsRecordRowViewModel
+        {
+            TimeUtc = r.CreatedAtUtc,
+            Type = "Customer return",
+            Reference = string.IsNullOrWhiteSpace(r.SourceReference) ? r.MovementNumber : r.SourceReference,
+            Description = r.ProductName,
+            PaymentMethod = "Refund",
+            Amount = -r.Revenue
+        });
+
+        var records = posRecords.Concat(repairRecords).Concat(katshRecords).Concat(returnRecords)
             .OrderBy(r => r.TimeUtc)
             .ToList();
 
@@ -371,8 +540,8 @@ public sealed class InsightsController : Controller
         var katsh = ToUsdSales(await _katshSales.GetByMonthAsync(year, month, cancellationToken), lbpPerUsd);
         var (katshRevenue, katshCost, katshCount) = SumKatsh(katsh);
 
-        var posSalesTotal = data.PosSales.Sum(x => x.TotalAmount);
-        var productCost = data.PosLines.Sum(x => x.LineCostTotal);
+        var posSalesTotal = NetPosRevenue(data);
+        var productCost = NetProductCost(data);
         var repairRevenue = data.Repairs.Sum(x => x.Revenue);
         var repairCost = data.Repairs.Sum(x => x.PartsCost);
         var totalRevenue = posSalesTotal + repairRevenue + katshRevenue;
@@ -384,10 +553,12 @@ public sealed class InsightsController : Controller
         for (var week = 0; week < weekCount; week++)
         {
             var posInWeek = data.PosSales.Where(s => WeekIndex(s.CompletedAtUtc) == week).ToList();
-            var costInWeek = data.PosLines.Where(l => WeekIndex(l.CompletedAtUtc) == week).Sum(l => l.LineCostTotal);
+            var returnsInWeek = data.CustomerReturns.Where(r => WeekIndex(r.CreatedAtUtc) == week).ToList();
+            var costInWeek = data.PosLines.Where(l => WeekIndex(l.CompletedAtUtc) == week).Sum(l => l.LineCostTotal)
+                - returnsInWeek.Sum(r => r.Cost);
             var repairsInWeek = data.Repairs.Where(r => WeekIndex(r.ModifiedAtUtc) == week).ToList();
             var katshInWeek = katsh.Where(s => (s.SaleDate.Day - 1) / 7 == week).ToList();
-            var weekPos = posInWeek.Sum(s => s.TotalAmount);
+            var weekPos = posInWeek.Sum(s => s.TotalAmount) - returnsInWeek.Sum(r => r.Revenue);
             var weekRepair = repairsInWeek.Sum(r => r.Revenue);
             var weekRepairCost = repairsInWeek.Sum(r => r.PartsCost);
             var weekKatsh = katshInWeek.Sum(s => s.RevenueUsd);
@@ -399,7 +570,7 @@ public sealed class InsightsController : Controller
                 Revenue = weekPos + weekRepair + weekKatsh,
                 GrossProfit = weekPos - costInWeek + (weekRepair - weekRepairCost) + (weekKatsh - weekKatshCost),
                 Expenses = weekExpenses,
-                Count = posInWeek.Count + repairsInWeek.Count + katshInWeek.Count
+                Count = posInWeek.Count + returnsInWeek.Count + repairsInWeek.Count + katshInWeek.Count
             });
         }
 
@@ -419,11 +590,11 @@ public sealed class InsightsController : Controller
             KatshSaleCount = katshCount,
             Weekly = weekly,
             Categories = MergeKatshIntoBreakdown(
-                BuildBreakdown(data.PosLines, x => x.Category),
+                ApplyReturnsToBreakdown(BuildBreakdown(data.PosLines, x => x.Category), data.CustomerReturns, x => x.Category),
                 katsh,
                 s => $"Katsh · {s.Provider}"),
             Brands = MergeKatshIntoBreakdown(
-                BuildBreakdown(data.PosLines, x => x.BrandName),
+                ApplyReturnsToBreakdown(BuildBreakdown(data.PosLines, x => x.BrandName), data.CustomerReturns, x => x.BrandName),
                 katsh,
                 s => $"Katsh · {s.Provider}")
         });
@@ -469,8 +640,8 @@ public sealed class InsightsController : Controller
             lbpPerUsd);
         var (katshRevenue, katshCost, katshCount) = SumKatsh(katsh);
 
-        var posSalesTotal = data.PosSales.Sum(x => x.TotalAmount);
-        var productCost = data.PosLines.Sum(x => x.LineCostTotal);
+        var posSalesTotal = NetPosRevenue(data);
+        var productCost = NetProductCost(data);
         var repairRevenue = data.Repairs.Sum(x => x.Revenue);
         var repairCost = data.Repairs.Sum(x => x.PartsCost);
         var totalRevenue = posSalesTotal + repairRevenue + katshRevenue;
@@ -481,10 +652,12 @@ public sealed class InsightsController : Controller
         for (var m = 1; m <= 12; m++)
         {
             var posInMonth = data.PosSales.Where(s => s.CompletedAtUtc.UtcDateTime.Month == m).ToList();
-            var costInMonth = data.PosLines.Where(l => l.CompletedAtUtc.UtcDateTime.Month == m).Sum(l => l.LineCostTotal);
+            var returnsInMonth = data.CustomerReturns.Where(r => r.CreatedAtUtc.UtcDateTime.Month == m).ToList();
+            var costInMonth = data.PosLines.Where(l => l.CompletedAtUtc.UtcDateTime.Month == m).Sum(l => l.LineCostTotal)
+                - returnsInMonth.Sum(r => r.Cost);
             var repairsInMonth = data.Repairs.Where(r => r.ModifiedAtUtc.UtcDateTime.Month == m).ToList();
             var katshInMonth = katsh.Where(s => s.SaleDate.Month == m).ToList();
-            var monthPos = posInMonth.Sum(s => s.TotalAmount);
+            var monthPos = posInMonth.Sum(s => s.TotalAmount) - returnsInMonth.Sum(r => r.Revenue);
             var monthRepair = repairsInMonth.Sum(r => r.Revenue);
             var monthRepairCost = repairsInMonth.Sum(r => r.PartsCost);
             var monthKatsh = katshInMonth.Sum(s => s.RevenueUsd);
@@ -496,7 +669,7 @@ public sealed class InsightsController : Controller
                 Revenue = monthPos + monthRepair + monthKatsh,
                 GrossProfit = monthPos - costInMonth + (monthRepair - monthRepairCost) + (monthKatsh - monthKatshCost),
                 Expenses = monthExpenses,
-                Count = posInMonth.Count + repairsInMonth.Count + katshInMonth.Count
+                Count = posInMonth.Count + returnsInMonth.Count + repairsInMonth.Count + katshInMonth.Count
             });
         }
 
@@ -516,11 +689,11 @@ public sealed class InsightsController : Controller
             KatshSaleCount = katshCount,
             Monthly = monthly,
             Categories = MergeKatshIntoBreakdown(
-                BuildBreakdown(data.PosLines, x => x.Category),
+                ApplyReturnsToBreakdown(BuildBreakdown(data.PosLines, x => x.Category), data.CustomerReturns, x => x.Category),
                 katsh,
                 s => $"Katsh · {s.Provider}"),
             Brands = MergeKatshIntoBreakdown(
-                BuildBreakdown(data.PosLines, x => x.BrandName),
+                ApplyReturnsToBreakdown(BuildBreakdown(data.PosLines, x => x.BrandName), data.CustomerReturns, x => x.BrandName),
                 katsh,
                 s => $"Katsh · {s.Provider}")
         });

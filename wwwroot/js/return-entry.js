@@ -179,10 +179,25 @@
       picked.textContent = `Selected: ${product.name} · ${onHand} on hand`;
     }
 
+    const qtyInput = document.getElementById("bk-return-qty");
+    const refundInput = document.getElementById("bk-return-refund");
+
     function applyProduct(product) {
       setPickedLabel(product);
-      if (unitCost && product && (!unitCost.value || Number(unitCost.value) <= 0) && Number(product.cost) > 0) {
+      if (!product) return;
+      if (unitCost && Number(product.cost) > 0) {
         unitCost.value = Number(product.cost).toFixed(2);
+      }
+      const remaining = Number(product.remaining);
+      if (qtyInput && Number.isFinite(remaining) && remaining > 0) {
+        qtyInput.max = String(remaining);
+        const qty = parseInt(qtyInput.value || "1", 10);
+        if (!Number.isInteger(qty) || qty < 1) qtyInput.value = "1";
+        else if (qty > remaining) qtyInput.value = String(remaining);
+      }
+      if (refundInput && Number(product.price) > 0) {
+        const qty = parseInt(qtyInput?.value || "1", 10) || 1;
+        refundInput.value = (Number(product.price) * qty).toFixed(2);
       }
     }
 
@@ -204,7 +219,12 @@
       emptyText: "No products match",
       title: (p) => p.name,
       subtitle: (p) =>
-        [p.sku, p.barcode, Number.isFinite(Number(p.stock)) ? `${p.stock} on hand` : null]
+        [
+          p.sku,
+          p.barcode,
+          Number.isFinite(Number(p.remaining)) ? `${p.remaining} left to return` : null,
+          Number.isFinite(Number(p.stock)) ? `${p.stock} on hand` : null,
+        ]
           .filter(Boolean)
           .join(" · "),
       inputValue: (p) => `${p.name} (${p.sku})`,
@@ -235,10 +255,40 @@
       });
     }
 
+    const saleList = document.getElementById("bk-return-sale-products");
+    saleList?.addEventListener("click", (e) => {
+      const btn = e.target.closest(".bk-return-sale-product");
+      if (!btn || btn.disabled) return;
+      hidden.value = btn.getAttribute("data-id") || "";
+      input.value = `${btn.getAttribute("data-name") || ""} (${btn.getAttribute("data-sku") || ""})`;
+      saleList.querySelectorAll(".bk-return-sale-product").forEach((el) => {
+        el.classList.toggle("is-selected", el === btn);
+      });
+      applyProduct({
+        id: hidden.value,
+        name: btn.getAttribute("data-name"),
+        sku: btn.getAttribute("data-sku"),
+        cost: btn.getAttribute("data-cost"),
+        price: btn.getAttribute("data-price"),
+        remaining: btn.getAttribute("data-remaining"),
+        stock: btn.getAttribute("data-stock"),
+      });
+    });
+
+    qtyInput?.addEventListener("input", () => {
+      const selected = products.find((p) => String(p.id) === String(hidden.value));
+      if (selected) applyProduct(selected);
+    });
+
     const modal = document.getElementById("bk-create-return-modal");
     if (modal) {
       modal.addEventListener("shown.bs.modal", () => {
-        if (!input.disabled) {
+        const firstSaleProduct = saleList?.querySelector(".bk-return-sale-product:not([disabled])");
+        if (firstSaleProduct && !hidden.value) {
+          firstSaleProduct.focus();
+          return;
+        }
+        if (!input.disabled && !saleList) {
           input.focus();
           input.select();
         }
@@ -247,7 +297,7 @@
   }
 
   function initTypeFields() {
-    const typeSel = document.getElementById("Form_Type");
+    const typeSel = document.getElementById("Form_Type") || document.querySelector("#bk-create-return-form input[name='Form.Type']");
     const refund = document.getElementById("bk-mov-refund-wrap");
     const refWrap = document.getElementById("bk-mov-ref-wrap");
     const refLabel = document.getElementById("bk-mov-ref-label");
@@ -257,15 +307,24 @@
     const customerReturn = typeSel.getAttribute("data-customer-return");
     const supplierReturn = typeSel.getAttribute("data-supplier-return");
 
+    function isCustomerReturn(value) {
+      return value === customerReturn || value === "CustomerReturn";
+    }
+
+    function isSupplierReturn(value) {
+      return value === supplierReturn || value === "SupplierReturn";
+    }
+
     function sync() {
       const v = typeSel.value;
-      const needsRef = v === customerReturn || v === supplierReturn;
-      refund?.classList.toggle("d-none", v !== customerReturn);
-      refWrap?.classList.toggle("d-none", !needsRef);
-      if (v === customerReturn) {
+      const customer = isCustomerReturn(v);
+      const supplier = isSupplierReturn(v);
+      refund?.classList.toggle("d-none", !customer);
+      refWrap?.classList.toggle("d-none", !(customer || supplier));
+      if (customer) {
         if (refLabel) refLabel.textContent = "Sale number";
         if (refInput) refInput.placeholder = "Original sale #";
-      } else if (v === supplierReturn) {
+      } else if (supplier) {
         if (refLabel) refLabel.textContent = "PO number";
         if (refInput) refInput.placeholder = "PO-…";
       }

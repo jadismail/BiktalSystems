@@ -13,12 +13,42 @@
         InventoryMovementType.SupplierReturn,
         InventoryMovementType.Damage
     };
+    var saleLocked = !string.IsNullOrWhiteSpace(Model.SaleReference);
+    var pickerProducts = saleLocked
+        ? Model.SaleProducts.Where(p => p.RemainingQuantity > 0).Select(p => new
+        {
+            id = p.Id,
+            sku = p.Sku,
+            name = p.Name,
+            barcode = p.Barcode,
+            cost = p.UnitCost,
+            stock = p.StockQuantity,
+            remaining = (int?)p.RemainingQuantity,
+            price = (decimal?)p.UnitPrice
+        })
+        : Model.Products.Select(p => new
+        {
+            id = p.Id,
+            sku = p.Sku,
+            name = p.Name,
+            barcode = p.Barcode,
+            cost = p.Cost,
+            stock = p.StockQuantity,
+            remaining = (int?)null,
+            price = (decimal?)null
+        });
     var productJson = JsonSerializer.Serialize(
-        Model.Products.Select(p => new { id = p.Id, sku = p.Sku, name = p.Name, barcode = p.Barcode, cost = p.Cost, stock = p.StockQuantity }),
+        pickerProducts,
         new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+    var selectedSaleProduct = Model.Form.CatalogProductId != Guid.Empty
+        ? Model.SaleProducts.FirstOrDefault(p => p.Id == Model.Form.CatalogProductId)
+        : null;
     var selectedProduct = Model.Form.CatalogProductId != Guid.Empty
         ? Model.Products.FirstOrDefault(p => p.Id == Model.Form.CatalogProductId)
         : null;
+    var selectedName = selectedSaleProduct?.Name ?? selectedProduct?.Name;
+    var selectedSku = selectedSaleProduct?.Sku ?? selectedProduct?.Sku;
+    var selectedStock = selectedSaleProduct?.StockQuantity ?? selectedProduct?.StockQuantity;
     string TypeBadgeClass(InventoryMovementType t) => t switch
     {
         InventoryMovementType.CustomerReturn => "text-bg-success",
@@ -109,6 +139,19 @@
         <div class="alert alert-info border-0 shadow-sm mb-4" role="status">
             <i class="bi bi-box-seam me-2" aria-hidden="true"></i>
             <strong>Products required.</strong> Go to <a asp-action="Products" class="alert-link fw-semibold">Inventory → Products</a> and add at least one product before you can record a return.
+        </div>
+    }
+    @if (saleLocked)
+    {
+        <div class="alert alert-info border-0 shadow-sm d-flex flex-wrap align-items-center justify-content-between gap-2 mb-4" role="status">
+            <div>
+                <i class="bi bi-receipt me-2" aria-hidden="true"></i>
+                Returning items from sale <strong class="font-monospace">@Model.SaleReference</strong>. Choose the product from that receipt.
+            </div>
+            @if (Model.SaleCompletedAtUtc is { } soldAt)
+            {
+                <a asp-controller="Insights" asp-action="Daily" asp-route-date="@DateOnly.FromDateTime(soldAt.ToLocalTime().DateTime).ToString("yyyy-MM-dd")" class="btn btn-sm btn-outline-secondary fw-semibold">Back to daily insights</a>
+            }
         </div>
     }
 
@@ -225,7 +268,11 @@
             <div class="modal-header border-0 pb-0">
                 <div>
                     <h2 class="modal-title h5 fw-bold" id="bk-create-return-modal-title">New return</h2>
-                    <p class="small text-muted mb-0 fw-semibold">Search or scan the product, then post the return.</p>
+                    <p class="small text-muted mb-0 fw-semibold">
+                        @(saleLocked
+                            ? "The sale number is filled in. Choose which product from that sale is coming back."
+                            : "Search or scan the product, then post the return.")
+                    </p>
                 </div>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
@@ -238,15 +285,58 @@
                     }
                     <div class="mb-3">
                         <label asp-for="Form.Type" class="form-label fw-semibold small"></label>
-                        <select asp-for="Form.Type"
-                                class="form-select"
-                                data-customer-return="@((int)InventoryMovementType.CustomerReturn)"
-                                data-supplier-return="@((int)InventoryMovementType.SupplierReturn)"
-                                asp-items="@(movementTypes.Select(t => new SelectListItem(InventoryMovementLabels.For(t), ((int)t).ToString())))"></select>
+                        @if (saleLocked)
+                        {
+                            <input type="hidden" asp-for="Form.Type"
+                                   data-customer-return="CustomerReturn"
+                                   data-supplier-return="SupplierReturn" />
+                            <input type="text" class="form-control" value="Customer return" readonly />
+                        }
+                        else
+                        {
+                            <select asp-for="Form.Type"
+                                    class="form-select"
+                                    data-customer-return="@((int)InventoryMovementType.CustomerReturn)"
+                                    data-supplier-return="@((int)InventoryMovementType.SupplierReturn)"
+                                    asp-items="@(movementTypes.Select(t => new SelectListItem(InventoryMovementLabels.For(t), ((int)t).ToString())))"></select>
+                        }
                     </div>
                     <div class="mb-3">
                         <label class="form-label fw-semibold small" for="bk-return-product-search">Product</label>
-                        <div class="bk-combo" id="bk-return-product-combo">
+                        @if (saleLocked)
+                        {
+                            <div class="bk-return-sale-products mb-2" id="bk-return-sale-products">
+                                @if (!Model.SaleProducts.Any(p => p.RemainingQuantity > 0))
+                                {
+                                    <p class="small text-muted mb-0">Every product on this sale has already been returned.</p>
+                                }
+                                else
+                                {
+                                    foreach (var p in Model.SaleProducts)
+                                    {
+                                        var disabled = p.RemainingQuantity <= 0;
+                                        <button type="button"
+                                                class="bk-return-sale-product @(Model.Form.CatalogProductId == p.Id ? "is-selected" : null)"
+                                                data-id="@p.Id"
+                                                data-name="@p.Name"
+                                                data-sku="@p.Sku"
+                                                data-price="@p.UnitPrice.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                                                data-cost="@p.UnitCost.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                                                data-remaining="@p.RemainingQuantity"
+                                                data-stock="@p.StockQuantity"
+                                                @(disabled ? "disabled" : null)>
+                                            <span class="bk-return-sale-product-title">@p.Name</span>
+                                            <span class="bk-return-sale-product-sub font-monospace">
+                                                @p.Sku · sold @p.SoldQuantity.ToString("N0", money)
+                                                · @p.RemainingQuantity.ToString("N0", money) left to return
+                                                · @p.UnitPrice.ToString("C2", money)
+                                            </span>
+                                        </button>
+                                    }
+                                }
+                            </div>
+                        }
+                        <div class="bk-combo @(saleLocked ? "d-none" : null)" id="bk-return-product-combo">
                             <input type="hidden" asp-for="Form.CatalogProductId" id="bk-return-product-id" />
                             <div class="bk-combo-field">
                                 <i class="bi bi-upc-scan bk-combo-icon" aria-hidden="true"></i>
@@ -254,9 +344,9 @@
                                        id="bk-return-product-search"
                                        class="form-control bk-combo-input"
                                        autocomplete="off"
-                                       placeholder="@(Model.Products.Count == 0 ? "No products in the catalog" : "Type name or SKU, or scan barcode…")"
-                                       value="@(selectedProduct is null ? "" : $"{selectedProduct.Name} ({selectedProduct.Sku})")"
-                                       @(Model.Products.Count == 0 ? "disabled" : null)
+                                       placeholder="@(saleLocked ? "Choose a product from the sale" : Model.Products.Count == 0 ? "No products in the catalog" : "Type name or SKU, or scan barcode…")"
+                                       value="@(string.IsNullOrWhiteSpace(selectedName) ? "" : $"{selectedName} ({selectedSku})")"
+                                       @(Model.Products.Count == 0 && !saleLocked ? "disabled" : null)
                                        aria-autocomplete="list"
                                        aria-controls="bk-return-product-dd"
                                        aria-expanded="false" />
@@ -264,9 +354,9 @@
                             <div class="bk-combo-dd d-none" id="bk-return-product-dd" role="listbox"></div>
                         </div>
                         <p class="small text-muted mb-0 mt-1" id="bk-return-product-picked">
-                            @(selectedProduct is null ? "No product selected yet." : $"Selected: {selectedProduct.Name} · {selectedProduct.StockQuantity.ToString("N0", money)} on hand")
+                            @(string.IsNullOrWhiteSpace(selectedName) ? "No product selected yet." : $"Selected: {selectedName} · {(selectedStock ?? 0).ToString("N0", money)} on hand")
                         </p>
-                        @if (Model.Products.Count == 0)
+                        @if (Model.Products.Count == 0 && !saleLocked)
                         {
                             <p class="small text-warning mb-0 mt-1">Add products under Inventory → Products first.</p>
                         }
@@ -276,7 +366,7 @@
                     <div class="row g-3 mb-3">
                         <div class="col-6">
                             <label asp-for="Form.Quantity" class="form-label fw-semibold small"></label>
-                            <input asp-for="Form.Quantity" class="form-control" type="number" min="1" max="99999999" step="1" />
+                            <input asp-for="Form.Quantity" class="form-control" type="number" min="1" max="@(selectedSaleProduct?.RemainingQuantity > 0 ? selectedSaleProduct.RemainingQuantity : 99999999)" step="1" id="bk-return-qty" />
                             <span asp-validation-for="Form.Quantity" class="text-danger small d-block mt-1"></span>
                         </div>
                         <div class="col-6">
@@ -290,14 +380,14 @@
                     </div>
                     <div class="mb-3" id="bk-mov-ref-wrap">
                         <label asp-for="Form.SourceReference" class="form-label fw-semibold small" id="bk-mov-ref-label">Reference</label>
-                        <input asp-for="Form.SourceReference" class="form-control" id="bk-mov-ref-input" placeholder="Sale # or PO #" />
+                        <input asp-for="Form.SourceReference" class="form-control" id="bk-mov-ref-input" placeholder="Sale # or PO #" readonly="@(saleLocked ? "readonly" : null)" />
                         <span asp-validation-for="Form.SourceReference" class="text-danger small d-block mt-1"></span>
                     </div>
                     <div class="mb-3 d-none" id="bk-mov-refund-wrap">
                         <label asp-for="Form.RefundAmount" class="form-label fw-semibold small"></label>
                         <div class="input-group">
                             <span class="input-group-text">$</span>
-                            <input asp-for="Form.RefundAmount" class="form-control" inputmode="decimal" placeholder="Optional" />
+                            <input asp-for="Form.RefundAmount" class="form-control" id="bk-return-refund" inputmode="decimal" placeholder="Optional" />
                         </div>
                         <span asp-validation-for="Form.RefundAmount" class="text-danger small d-block mt-1"></span>
                     </div>
@@ -322,7 +412,7 @@
     {
         <script src="~/js/return-list-filter.js" asp-append-version="true"></script>
     }
-    @if (Model.OpenCreateModal)
+    @if (Model.OpenCreateModal || saleLocked)
     {
         <script>
             document.addEventListener('DOMContentLoaded', function () {

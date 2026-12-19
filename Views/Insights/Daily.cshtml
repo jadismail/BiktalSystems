@@ -6,7 +6,8 @@
     var money = CultureInfo.GetCultureInfo("en-US");
     var pct = CultureInfo.InvariantCulture;
     var inv = CultureInfo.InvariantCulture;
-    var maxHourRevenue = Model.Hourly.Count > 0 ? Model.Hourly.Max(h => h.Revenue) : 0m;
+    var maxHourRevenue = Model.Hourly.Count > 0 ? Model.Hourly.Max(h => Math.Max(h.Revenue, 0m)) : 0m;
+    var hasHourlyActivity = Model.Hourly.Any(h => h.Count > 0);
     var canViewGrossProfit = User.CanViewGrossProfit();
 }
 <div class="container pb-5 pt-3 bk-reports bk-insights">
@@ -26,7 +27,7 @@
             <div>
                 <div class="bk-reports-kpi-label">Total revenue</div>
                 <div class="bk-reports-kpi-value">@Model.TotalRevenue.ToString("C0", money)</div>
-                <div class="bk-reports-kpi-hint">@Model.PosSaleCount POS · @Model.RepairCount repairs · @Model.KatshSaleCount Katsh</div>
+                <div class="bk-reports-kpi-hint">@Model.PosSaleCount POS · @Model.RepairCount repairs · @Model.KatshSaleCount Katsh · returns deducted</div>
             </div>
         </article>
         <article class="bk-reports-kpi">
@@ -75,7 +76,7 @@
     <div class="bk-reports-panel p-4 mb-4">
         <div class="bk-reports-panel-title">Sales by hour</div>
         <p class="small text-muted fw-semibold mb-3">Revenue per hour (local time) — spot the busiest times of the day.</p>
-        @if (maxHourRevenue <= 0m)
+        @if (!hasHourlyActivity)
         {
             <p class="small text-muted mb-0">No sales recorded on this day.</p>
         }
@@ -85,7 +86,7 @@
                 <div class="bk-chart-track">
                     @foreach (var b in Model.Hourly)
                     {
-                        var h = maxHourRevenue > 0m ? (double)(b.Revenue / maxHourRevenue) * 100d : 0d;
+                        var h = maxHourRevenue > 0m ? (double)(Math.Max(b.Revenue, 0m) / maxHourRevenue) * 100d : 0d;
                         <div class="bk-chart-col" title="@b.Label — @b.Revenue.ToString("C0", money) (@b.Count sale(s))">
                             <div class="bk-chart-bars">
                                 <div class="bk-chart-bar bk-chart-bar--rev" style="height:@h.ToString("0.##", inv)%"></div>
@@ -100,7 +101,7 @@
 
     <div class="bk-reports-panel p-4">
         <div class="bk-reports-panel-title">Transactions log</div>
-        <p class="small text-muted fw-semibold mb-3">Every POS sale and delivered repair, in the order they happened.</p>
+        <p class="small text-muted fw-semibold mb-3">Every POS sale, customer return, and delivered repair, in the order they happened.</p>
         @if (Model.Records.Count == 0)
         {
             <p class="small text-muted mb-0">No transactions recorded on this day.</p>
@@ -117,6 +118,7 @@
                             <th>Details</th>
                             <th>Payment</th>
                             <th class="text-end">Amount</th>
+                            <th class="text-end"></th>
                         </tr>
                     </thead>
                     <tbody>
@@ -128,6 +130,10 @@
                                     @if (r.IsPosSale)
                                     {
                                         <span class="bk-finance-type bk-finance-type--revenue">@r.Type</span>
+                                    }
+                                    else if (r.IsCustomerReturn)
+                                    {
+                                        <span class="bk-finance-type bk-finance-type--expense">@r.Type</span>
                                     }
                                     else if (r.Type.StartsWith("Katsh", StringComparison.OrdinalIgnoreCase))
                                     {
@@ -143,6 +149,10 @@
                                     {
                                         <a asp-action="Sale" asp-route-saleNumber="@r.Reference" class="fw-semibold">@r.Reference</a>
                                     }
+                                    else if (r.IsCustomerReturn && r.Reference.StartsWith("POS-", StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        <a asp-action="Sale" asp-route-saleNumber="@r.Reference" class="fw-semibold">@r.Reference</a>
+                                    }
                                     else
                                     {
                                         @r.Reference
@@ -150,7 +160,16 @@
                                 </td>
                                 <td class="fw-semibold">@r.Description</td>
                                 <td class="small text-muted">@(string.IsNullOrWhiteSpace(r.PaymentMethod) ? "—" : r.PaymentMethod)</td>
-                                <td class="text-end font-monospace">@r.Amount.ToString("C", money)</td>
+                                <td class="text-end font-monospace @(r.Amount < 0 ? "text-danger" : null)">@r.Amount.ToString("C", money)</td>
+                                <td class="text-end text-nowrap">
+                                    @if (r.IsPosSale)
+                                    {
+                                        <a asp-controller="Inventory"
+                                           asp-action="Returns"
+                                           asp-route-reference="@r.Reference"
+                                           class="btn btn-sm btn-outline-primary fw-semibold">Return</a>
+                                    }
+                                </td>
                             </tr>
                         }
                     </tbody>

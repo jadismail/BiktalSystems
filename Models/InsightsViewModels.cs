@@ -114,6 +114,8 @@ public sealed class InsightsRecordRowViewModel
     public decimal Amount { get; init; }
 
     public bool IsPosSale => Type.StartsWith("POS", StringComparison.OrdinalIgnoreCase);
+
+    public bool IsCustomerReturn => Type.StartsWith("Customer return", StringComparison.OrdinalIgnoreCase);
 }
 
 public sealed class InsightsSaleLineViewModel

@@ -2021,14 +2021,26 @@ public sealed class InventoryController : Controller
     public IActionResult Movements() => RedirectToAction(nameof(Returns));
 
     [HttpGet]
-    public async Task<IActionResult> Returns(CancellationToken cancellationToken)
+    public async Task<IActionResult> Returns(string? reference, CancellationToken cancellationToken)
     {
         ViewData["BodyClass"] = "bk-returns-page";
         ViewData["Title"] = "Return";
         ViewData["Module"] = "Inventory";
         ViewData["ModuleSubtitle"] = "Customer returns, supplier returns, and damage write-offs.";
 
-        return View("Movements", await BuildMovementsPageAsync(cancellationToken, null));
+        CreateInventoryMovementFormModel? form = null;
+        var openCreateModal = false;
+        if (!string.IsNullOrWhiteSpace(reference))
+        {
+            form = new CreateInventoryMovementFormModel
+            {
+                Type = InventoryMovementType.CustomerReturn,
+                SourceReference = reference.Trim()
+            };
+            openCreateModal = true;
+        }
+
+        return View("Movements", await BuildMovementsPageAsync(cancellationToken, form, openCreateModal, reference));
     }
 
     [HttpPost]
@@ -2096,6 +2108,41 @@ public sealed class InventoryController : Controller
             }
         }
 
+        if (model.Type == InventoryMovementType.CustomerReturn && !string.IsNullOrWhiteSpace(model.SourceReference))
+        {
+            var saleNumber = model.SourceReference.Trim();
+            var sale = await _db.PosSales.AsNoTracking()
+                .Include(s => s.Lines)
+                .FirstOrDefaultAsync(s => s.SaleNumber == saleNumber, cancellationToken);
+            if (sale is not null)
+            {
+                var soldQty = sale.Lines
+                    .Where(l => l.CatalogProductId == model.CatalogProductId)
+                    .Sum(l => l.Quantity);
+                if (soldQty <= 0)
+                {
+                    ModelState.AddModelError("Form.CatalogProductId", "Choose a product from this sale.");
+                    return await RedisplayAsync();
+                }
+
+                var alreadyReturned = await _db.InventoryMovements.AsNoTracking()
+                    .Where(m => m.Type == InventoryMovementType.CustomerReturn
+                                && m.SourceReference == saleNumber
+                                && m.CatalogProductId == model.CatalogProductId)
+                    .SumAsync(m => (int?)m.Quantity, cancellationToken) ?? 0;
+                var remaining = soldQty - alreadyReturned;
+                if (model.Quantity > remaining)
+                {
+                    ModelState.AddModelError(
+                        "Form.Quantity",
+                        remaining <= 0
+                            ? "This product from the sale has already been returned."
+                            : $"Only {remaining} of this product can still be returned from the sale.");
+                    return await RedisplayAsync();
+                }
+            }
+        }
+
         // Normalize fields that only apply to certain types.
         Guid? fromWh = null;
         Guid? toWh = null;
@@ -2154,7 +2201,8 @@ public sealed class InventoryController : Controller
     private async Task<InventoryMovementsPageViewModel> BuildMovementsPageAsync(
         CancellationToken cancellationToken,
         CreateInventoryMovementFormModel? form,
-        bool openCreateModal = false)
+        bool openCreateModal = false,
+        string? saleReference = null)
     {
         var returnTypes = new[]
         {
@@ -2232,13 +2280,93 @@ public sealed class InventoryController : Controller
             })
             .ToListAsync(cancellationToken);
 
+        var resolvedSaleReference = !string.IsNullOrWhiteSpace(saleReference)
+            ? saleReference.Trim()
+            : form?.Type == InventoryMovementType.CustomerReturn
+                ? form.SourceReference?.Trim()
+                : null;
+
+        DateTimeOffset? saleCompletedAt = null;
+        IReadOnlyList<SaleReturnProductViewModel> saleProducts = Array.Empty<SaleReturnProductViewModel>();
+        var pageForm = form ?? new CreateInventoryMovementFormModel();
+
+        if (!string.IsNullOrWhiteSpace(resolvedSaleReference))
+        {
+            var sale = await _db.PosSales.AsNoTracking()
+                .Include(s => s.Lines)
+                .FirstOrDefaultAsync(s => s.SaleNumber == resolvedSaleReference, cancellationToken);
+            if (sale is not null)
+            {
+                saleCompletedAt = sale.CompletedAtUtc;
+                var returnedByProduct = await _db.InventoryMovements.AsNoTracking()
+                    .Where(m => m.Type == InventoryMovementType.CustomerReturn
+                                && m.SourceReference == sale.SaleNumber
+                                && m.CatalogProductId != null)
+                    .GroupBy(m => m.CatalogProductId!.Value)
+                    .Select(g => new { ProductId = g.Key, Quantity = g.Sum(x => x.Quantity) })
+                    .ToDictionaryAsync(x => x.ProductId, x => x.Quantity, cancellationToken);
+
+                var productIds = sale.Lines
+                    .Where(l => l.CatalogProductId is Guid)
+                    .Select(l => l.CatalogProductId!.Value)
+                    .Distinct()
+                    .ToList();
+                var catalog = await _db.CatalogProducts.AsNoTracking()
+                    .Where(p => productIds.Contains(p.Id))
+                    .ToDictionaryAsync(p => p.Id, cancellationToken);
+
+                saleProducts = sale.Lines
+                    .Where(l => l.CatalogProductId is Guid)
+                    .GroupBy(l => l.CatalogProductId!.Value)
+                    .Select(g =>
+                    {
+                        var first = g.First();
+                        catalog.TryGetValue(g.Key, out var product);
+                        returnedByProduct.TryGetValue(g.Key, out var returnedQty);
+                        var soldQty = g.Sum(x => x.Quantity);
+                        var remaining = Math.Max(0, soldQty - returnedQty);
+                        var unitPrice = soldQty > 0 ? g.Sum(x => x.LineTotal) / soldQty : first.UnitPrice;
+                        return new SaleReturnProductViewModel
+                        {
+                            Id = g.Key,
+                            Name = product?.Name ?? first.ProductName,
+                            Sku = product?.Sku ?? first.Sku,
+                            Barcode = product?.Barcode,
+                            SoldQuantity = soldQty,
+                            ReturnedQuantity = returnedQty,
+                            RemainingQuantity = remaining,
+                            UnitPrice = unitPrice,
+                            UnitCost = first.UnitCost > 0 ? first.UnitCost : product?.Cost ?? 0m,
+                            StockQuantity = product?.StockQuantity ?? 0
+                        };
+                    })
+                    .OrderBy(p => p.Name)
+                    .ToList();
+
+                pageForm.Type = InventoryMovementType.CustomerReturn;
+                pageForm.SourceReference = sale.SaleNumber;
+
+                var remainingProducts = saleProducts.Where(p => p.RemainingQuantity > 0).ToList();
+                if (pageForm.CatalogProductId == Guid.Empty && remainingProducts.Count == 1)
+                {
+                    pageForm.CatalogProductId = remainingProducts[0].Id;
+                    pageForm.Quantity = 1;
+                    pageForm.UnitCost ??= remainingProducts[0].UnitCost;
+                    pageForm.RefundAmount ??= remainingProducts[0].UnitPrice;
+                }
+            }
+        }
+
         return new InventoryMovementsPageViewModel
         {
             RecentMovements = rows,
             Products = products,
             Warehouses = warehouses,
-            Form = form ?? new CreateInventoryMovementFormModel(),
-            OpenCreateModal = openCreateModal
+            Form = pageForm,
+            OpenCreateModal = openCreateModal,
+            SaleReference = saleProducts.Count > 0 ? resolvedSaleReference : null,
+            SaleCompletedAtUtc = saleCompletedAt,
+            SaleProducts = saleProducts
         };
     }
 

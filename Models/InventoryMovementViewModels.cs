@@ -52,6 +52,36 @@ public sealed class InventoryMovementsPageViewModel
     public CreateInventoryMovementFormModel Form { get; init; } = new();
 
     public bool OpenCreateModal { get; init; }
+
+    public string? SaleReference { get; init; }
+
+    public DateTimeOffset? SaleCompletedAtUtc { get; init; }
+
+    public IReadOnlyList<SaleReturnProductViewModel> SaleProducts { get; init; } =
+        Array.Empty<SaleReturnProductViewModel>();
+}
+
+public sealed class SaleReturnProductViewModel
+{
+    public Guid Id { get; init; }
+
+    public string Name { get; init; } = string.Empty;
+
+    public string Sku { get; init; } = string.Empty;
+
+    public string? Barcode { get; init; }
+
+    public int SoldQuantity { get; init; }
+
+    public int ReturnedQuantity { get; init; }
+
+    public int RemainingQuantity { get; init; }
+
+    public decimal UnitPrice { get; init; }
+
+    public decimal UnitCost { get; init; }
+
+    public int StockQuantity { get; init; }
 }
 
 public sealed class ProductPickOptionViewModel
