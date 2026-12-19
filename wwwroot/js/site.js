@@ -48,6 +48,11 @@
   function onReady() {
     wireDecimalInputs(document);
     patchJqueryStepAny();
+    if (document.querySelector(".bk-suppliers-page") && !document.querySelector('script[src*="supplier-delete.js"]')) {
+      var script = document.createElement("script");
+      script.src = "/js/supplier-delete.js";
+      document.body.appendChild(script);
+    }
   }
 
   if (document.readyState === "loading") {

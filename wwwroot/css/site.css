@@ -6175,8 +6175,26 @@ body.bk-page-inventory .bk-main {
 .bk-warehouses-page .modal-content,
 .bk-po-page .modal-content,
 .bk-po-detail-page .modal-content,
-.bk-suppliers-page .modal-content {
+.bk-suppliers-page .modal-content,
+.bk-delete-supplier-modal {
   border-radius: var(--bk-radius);
+}
+
+.bk-delete-supplier-icon {
+  width: 3rem;
+  height: 3rem;
+  margin: 0 auto 0.85rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  color: var(--bk-danger);
+  background: color-mix(in srgb, var(--bk-danger) 14%, transparent);
+  font-size: 1.2rem;
+}
+
+#bk-delete-supplier-modal .modal-dialog {
+  max-width: 26rem;
 }
 
 /* PO detail — compact line edit / receive */
