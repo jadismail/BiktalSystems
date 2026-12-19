@@ -1027,6 +1027,7 @@ public sealed class InventoryController : Controller
         ViewData["Title"] = "Invoice entry";
         ViewData["Module"] = "Inventory";
 
+        await MarkFullyReceivedOpenInvoicesAcceptedAsync(cancellationToken);
         var vm = await BuildPurchaseOrdersPageAsync(cancellationToken);
         return View(vm);
     }
@@ -1120,6 +1121,7 @@ public sealed class InventoryController : Controller
         ViewData["Module"] = "Inventory";
         ViewData["ModuleSubtitle"] = "Enter what arrived, confirm it matches the invoice, then accept into stock.";
 
+        await MarkInvoiceAcceptedIfFullyReceivedAsync(id, cancellationToken);
         var vm = await BuildPurchaseOrderDetailAsync(id, null, false, cancellationToken);
         if (vm is null)
             return NotFound();
@@ -1622,6 +1624,8 @@ public sealed class InventoryController : Controller
             }
         }
 
+        await MarkInvoiceAcceptedIfFullyReceivedAsync(id, cancellationToken);
+
         TempData["PoMessage"] = $"Invoice {po.PoNumber} accepted — stock was updated for every line.";
         return RedirectToAction(nameof(PurchaseOrderDetail), new { id });
     }
@@ -1648,6 +1652,34 @@ public sealed class InventoryController : Controller
         return $"{prefix}{(max + 1):D4}";
     }
 
+    private async Task MarkFullyReceivedOpenInvoicesAcceptedAsync(CancellationToken cancellationToken)
+    {
+        var openIds = await _db.PurchaseOrders
+            .AsNoTracking()
+            .Where(p => p.Status == PurchaseOrderStatus.Open)
+            .Select(p => p.Id)
+            .ToListAsync(cancellationToken);
+
+        foreach (var id in openIds)
+            await MarkInvoiceAcceptedIfFullyReceivedAsync(id, cancellationToken);
+    }
+
+    private async Task MarkInvoiceAcceptedIfFullyReceivedAsync(Guid id, CancellationToken cancellationToken)
+    {
+        _db.ChangeTracker.Clear();
+        var po = await _db.PurchaseOrders
+            .Include(p => p.Lines)
+            .FirstOrDefaultAsync(p => p.Id == id, cancellationToken);
+        if (po is null || po.Status != PurchaseOrderStatus.Open)
+            return;
+        if (po.Lines.Count == 0 || po.Lines.Any(l => l.QuantityReceived < l.QuantityOrdered))
+            return;
+
+        po.Status = PurchaseOrderStatus.Received;
+        po.ModifiedAtUtc = DateTimeOffset.UtcNow;
+        await _db.SaveChangesAsync(cancellationToken);
+    }
+
     private async Task<PurchaseOrdersPageViewModel> BuildPurchaseOrdersPageAsync(CancellationToken cancellationToken)
     {
         var pos = await _db.PurchaseOrders
@@ -1665,7 +1697,8 @@ public sealed class InventoryController : Controller
                 Status = p.Status,
                 LineCount = p.Lines.Count,
                 LineTotal = p.Lines.Sum(l => l.QuantityOrdered * l.UnitCost),
-                CreatedAtUtc = p.CreatedAtUtc
+                CreatedAtUtc = p.CreatedAtUtc,
+                ModifiedAtUtc = p.ModifiedAtUtc ?? p.CreatedAtUtc
             })
             .ToList();
 

@@ -18,6 +18,8 @@ public sealed class PurchaseOrderListRowViewModel
     public decimal LineTotal { get; init; }
 
     public DateTimeOffset CreatedAtUtc { get; init; }
+
+    public DateTimeOffset ModifiedAtUtc { get; init; }
 }
 
 public sealed class PurchaseOrdersPageViewModel

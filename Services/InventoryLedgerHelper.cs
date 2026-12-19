@@ -97,6 +97,10 @@ public sealed class InventoryLedgerHelper
                 return (false, "Cannot receive that quantity — remaining qty may have changed. Refresh and try again.", null, null);
             }
 
+            // ExecuteUpdate writes the received qty without refreshing entities already tracked
+            // by this request. Clear them so the completion check sees the saved quantities.
+            _db.ChangeTracker.Clear();
+
             var line = await _db.PurchaseOrderLines
                 .Include(l => l.PurchaseOrder)
                 .ThenInclude(p => p.Lines)

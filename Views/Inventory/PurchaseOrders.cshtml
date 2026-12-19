@@ -1,5 +1,6 @@
 @model Biktal.WebMVC.Models.PurchaseOrdersPageViewModel
 @using System.Globalization
+@using System.Net
 @using System.Text.Json
 @using Biktal.Domain.Inventory
 @{
@@ -26,6 +27,8 @@
         PurchaseOrderStatus.Cancelled => "text-bg-dark",
         _ => "text-bg-light border"
     };
+    var openInvoiceCount = Model.Orders.Count(o => o.Status != PurchaseOrderStatus.Received);
+    var acceptedInvoiceCount = Model.Orders.Count(o => o.Status == PurchaseOrderStatus.Received);
 }
 
 <div class="container pb-5 pt-3 bk-po-page">
@@ -52,14 +55,19 @@
         <div class="flex-grow-1 min-w-0">
             <div class="d-flex flex-wrap align-items-center gap-2 gap-md-3">
                 <p class="small text-muted mb-0 fw-semibold">
-                    <strong>@Model.Orders.Count</strong> @(Model.Orders.Count == 1 ? "invoice" : "invoices")
+                    <span id="bk-po-count-meta"
+                          data-open="@openInvoiceCount"
+                          data-accepted="@acceptedInvoiceCount">
+                        <strong>@openInvoiceCount</strong> @(openInvoiceCount == 1 ? "invoice" : "invoices")
+                    </span>
                 </p>
                 @if (Model.Orders.Count > 0)
                 {
                     var enteringCount = Model.Orders.Count(o => o.Status == PurchaseOrderStatus.Draft);
-                    var readyCount = Model.Orders.Count(o => o.Status == PurchaseOrderStatus.Open);
+                    var acceptedCount = Model.Orders.Count(o => o.Status == PurchaseOrderStatus.Received);
+                    var monthStart = DateTimeOffset.UtcNow.AddMonths(-1);
                     var acceptedValue = Model.Orders
-                        .Where(o => o.Status == PurchaseOrderStatus.Received)
+                        .Where(o => o.Status == PurchaseOrderStatus.Received && o.ModifiedAtUtc >= monthStart)
                         .Sum(o => o.LineTotal);
                     <div class="bk-products-stat" role="status" title="Invoices still being entered.">
                         <i class="bi bi-pencil-square bk-products-stat-icon" aria-hidden="true"></i>
@@ -68,14 +76,14 @@
                             <span class="bk-products-stat-value font-monospace">@enteringCount.ToString("N0", money)</span>
                         </div>
                     </div>
-                    <div class="bk-products-stat" role="status" title="Invoices checked and ready to accept into stock.">
+                    <div class="bk-products-stat" role="status" title="Invoices already accepted into stock.">
                         <i class="bi bi-clipboard-check bk-products-stat-icon" aria-hidden="true"></i>
                         <div class="bk-products-stat-body">
-                            <span class="bk-products-stat-label">Ready to accept</span>
-                            <span class="bk-products-stat-value font-monospace">@readyCount.ToString("N0", money)</span>
+                            <span class="bk-products-stat-label">Accepted</span>
+                            <span class="bk-products-stat-value font-monospace">@acceptedCount.ToString("N0", money)</span>
                         </div>
                     </div>
-                    <div class="bk-products-stat" role="status" title="Line totals of accepted invoices.">
+                    <div class="bk-products-stat" role="status" title="Accepted invoice value from the last month.">
                         <i class="bi bi-cash-stack bk-products-stat-icon" aria-hidden="true"></i>
                         <div class="bk-products-stat-body">
                             <span class="bk-products-stat-label">Accepted value</span>
@@ -89,6 +97,33 @@
             <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>New invoice
         </button>
     </div>
+
+    @if (Model.Orders.Count > 0)
+    {
+        <div class="bk-products-search bk-card p-3 p-md-3 mb-3">
+            <div class="bk-products-search-form d-flex flex-column flex-sm-row gap-2 align-items-stretch align-items-sm-center" role="search" aria-label="Filter invoices">
+                <label for="bk-po-supplier-filter" class="visually-hidden">Filter by supplier name</label>
+                <div class="input-group flex-grow-1">
+                    <span class="input-group-text bg-transparent border-end-0" aria-hidden="true"><i class="bi bi-search"></i></span>
+                    <input type="search"
+                           id="bk-po-supplier-filter"
+                           class="form-control border-start-0 ps-0"
+                           autocomplete="off"
+                           placeholder="Filter by supplier name…"
+                           maxlength="200" />
+                    <button type="button" class="btn btn-outline-secondary fw-semibold px-3 d-none" id="bk-po-supplier-filter-clear" aria-label="Clear supplier filter">Clear</button>
+                </div>
+                <button type="button"
+                        class="bk-used-sold-toggle"
+                        id="bk-po-accepted-toggle"
+                        aria-pressed="false"
+                        title="Show accepted invoices">
+                    <i class="bi bi-check2-circle" aria-hidden="true"></i>
+                    <span>Accepted</span>
+                </button>
+            </div>
+        </div>
+    }
 
     <div class="bk-table-wrap">
         <div class="table-responsive">
@@ -120,7 +155,9 @@
                     {
                         foreach (var row in Model.Orders)
                         {
-                            <tr>
+                            <tr class="bk-po-invoice-row @(row.Status == PurchaseOrderStatus.Received ? "d-none" : null)"
+                                data-bk-accepted="@(row.Status == PurchaseOrderStatus.Received ? "1" : "0")"
+                                data-bk-supplier="@WebUtility.HtmlEncode(row.SupplierName)">
                                 <td class="font-monospace small fw-semibold">
                                     <a asp-action="PurchaseOrderDetail" asp-route-id="@row.Id" class="text-decoration-none">@row.PoNumber</a>
                                 </td>
@@ -142,6 +179,14 @@
                                 </td>
                             </tr>
                         }
+                        <tr id="bk-po-filter-empty" class="@(openInvoiceCount == 0 ? null : "d-none")">
+                            <td colspan="7">
+                                <div class="bk-empty py-4">
+                                    <p class="fw-semibold mb-1">No open invoices</p>
+                                    <p class="small text-muted mb-0">Accepted invoices stay hidden until you click Accepted.</p>
+                                </div>
+                            </td>
+                        </tr>
                     }
                 </tbody>
             </table>
@@ -211,6 +256,10 @@
 @section Scripts {
     <partial name="_ValidationScriptsPartial" />
     <script src="~/js/invoice-entry.js" asp-append-version="true"></script>
+    @if (Model.Orders.Count > 0)
+    {
+        <script src="~/js/invoice-list-filter.js" asp-append-version="true"></script>
+    }
     @if (Model.OpenCreateModal)
     {
         <script>
