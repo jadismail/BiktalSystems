@@ -93,6 +93,14 @@ else
         if (isActive)
             return true;
 
+        if (string.Equals(link.Action, "Customers", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(controller, "Crm", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(Model.Controller, "Crm", StringComparison.OrdinalIgnoreCase)
+            && (string.Equals(Model.ActiveAction, "CreateCustomer", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(Model.ActiveAction, "NewCustomer", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(Model.ActiveAction, "Customer", StringComparison.OrdinalIgnoreCase)))
+            return true;
+
         if (string.Equals(link.Action, "Index", StringComparison.OrdinalIgnoreCase)
             && string.Equals(controller, "Installments", StringComparison.OrdinalIgnoreCase)
             && string.Equals(Model.Controller, "Installments", StringComparison.OrdinalIgnoreCase)

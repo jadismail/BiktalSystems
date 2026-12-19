@@ -31,7 +31,7 @@
                     <label asp-for="Form.CrmCustomerId" class="form-label small fw-bold"></label>
                     @if (Model.Customers.Count == 0)
                     {
-                        <p class="small text-muted mb-0">No active customers — <a asp-controller="Crm" asp-action="NewCustomer">add a customer</a> first.</p>
+                        <p class="small text-muted mb-0">No active customers — <a asp-controller="Crm" asp-action="Customers" asp-route-add="true">add a customer</a> first.</p>
                     }
                     else
                     {

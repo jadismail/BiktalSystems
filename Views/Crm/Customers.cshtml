@@ -26,7 +26,9 @@
     }
 
     <div class="bk-crm-toolbar mb-3">
-        <a asp-action="NewCustomer" class="btn btn-primary fw-semibold"><i class="bi bi-person-plus me-1"></i>Add customer</a>
+        <button type="button" class="btn btn-primary fw-semibold" data-bs-toggle="modal" data-bs-target="#bk-add-customer-modal" id="bk-open-add-customer">
+            <i class="bi bi-person-plus me-1" aria-hidden="true"></i>Add customer
+        </button>
         <a asp-action="Index" class="btn btn-outline-secondary btn-sm fw-semibold">CRM home</a>
     </div>
 
@@ -91,3 +93,74 @@
         </div>
     </div>
 </div>
+
+<div class="modal fade" id="bk-add-customer-modal" tabindex="-1" aria-labelledby="bk-add-customer-modal-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow-lg">
+            <div class="modal-header border-0 pb-0">
+                <h2 class="modal-title h5 fw-bold" id="bk-add-customer-modal-title">Add customer</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body pt-2">
+                <form asp-action="CreateCustomer" method="post" id="bk-add-customer-form" novalidate>
+                    @Html.AntiForgeryToken()
+                    @if (ViewData.ModelState.ErrorCount > 0)
+                    {
+                        <div asp-validation-summary="All" class="alert alert-danger py-2 small mb-3" role="alert"></div>
+                    }
+                    <div class="row g-3">
+                        <div class="col-12">
+                            <label asp-for="CreateForm.FullName" class="form-label small fw-bold"></label>
+                            <input asp-for="CreateForm.FullName" class="form-control" autocomplete="name" />
+                            <span asp-validation-for="CreateForm.FullName" class="text-danger small d-block mt-1"></span>
+                        </div>
+                        <div class="col-md-6">
+                            <label asp-for="CreateForm.Phone" class="form-label small fw-bold"></label>
+                            <input asp-for="CreateForm.Phone" class="form-control" autocomplete="tel" />
+                            <span asp-validation-for="CreateForm.Phone" class="text-danger small d-block mt-1"></span>
+                        </div>
+                        <div class="col-md-6">
+                            <label asp-for="CreateForm.Email" class="form-label small fw-bold"></label>
+                            <input asp-for="CreateForm.Email" class="form-control" autocomplete="email" />
+                            <span asp-validation-for="CreateForm.Email" class="text-danger small d-block mt-1"></span>
+                        </div>
+                        <div class="col-12">
+                            <label asp-for="CreateForm.Company" class="form-label small fw-bold"></label>
+                            <input asp-for="CreateForm.Company" class="form-control" />
+                        </div>
+                        <div class="col-12">
+                            <label asp-for="CreateForm.Notes" class="form-label small fw-bold"></label>
+                            <textarea asp-for="CreateForm.Notes" class="form-control" rows="3"></textarea>
+                        </div>
+                        <div class="col-12">
+                            <div class="form-check">
+                                <input asp-for="CreateForm.MarketingOptIn" class="form-check-input" />
+                                <label asp-for="CreateForm.MarketingOptIn" class="form-check-label small fw-semibold"></label>
+                            </div>
+                        </div>
+                    </div>
+                    <p class="small text-muted mt-2 mb-0">Provide at least a phone number or an email.</p>
+                </form>
+            </div>
+            <div class="modal-footer border-0 pt-0">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" form="bk-add-customer-form" class="btn btn-primary fw-semibold">Save customer</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+    @if (Model.OpenAddModal)
+    {
+        <script>
+            document.addEventListener('DOMContentLoaded', function () {
+                var el = document.getElementById('bk-add-customer-modal');
+                if (el && window.bootstrap && bootstrap.Modal) {
+                    bootstrap.Modal.getOrCreateInstance(el).show();
+                }
+            });
+        </script>
+    }
+}

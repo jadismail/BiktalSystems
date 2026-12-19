@@ -6176,6 +6176,7 @@ body.bk-page-inventory .bk-main {
 .bk-po-page .modal-content,
 .bk-po-detail-page .modal-content,
 .bk-suppliers-page .modal-content,
+.bk-crm .modal-content,
 .bk-delete-supplier-modal {
   border-radius: var(--bk-radius);
 }

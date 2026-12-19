@@ -55,7 +55,6 @@ public sealed class ModuleNavViewComponent : ViewComponent
             [
                 new("Overview", "Index"),
                 new("Customers", "Customers"),
-                new("New customer", "NewCustomer"),
                 new("Debits", "Index", "Installments"),
                 new("Loyalty", "Loyalty"),
                 new("Campaigns", "Campaigns"),

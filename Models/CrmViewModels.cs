@@ -72,6 +72,10 @@ public sealed class CrmCustomerListRowViewModel
 public sealed class CrmCustomersPageViewModel
 {
     public IReadOnlyList<CrmCustomerListRowViewModel> Customers { get; init; } = Array.Empty<CrmCustomerListRowViewModel>();
+
+    public CreateCrmCustomerFormModel CreateForm { get; init; } = new();
+
+    public bool OpenAddModal { get; init; }
 }
 
 public sealed class CreateCrmCustomerFormModel : IValidatableObject

@@ -54,23 +54,28 @@ public sealed class CrmController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> Customers(CancellationToken cancellationToken)
+    public async Task<IActionResult> Customers(bool add, CancellationToken cancellationToken)
     {
-        return View(await BuildCustomersPageAsync(cancellationToken));
+        return View(await BuildCustomersPageAsync(cancellationToken, openAddModal: add));
     }
 
     [HttpGet]
     public IActionResult NewCustomer()
     {
-        return View(new CreateCrmCustomerFormModel());
+        return RedirectToAction(nameof(Customers), new { add = true });
     }
 
     [HttpPost]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> CreateCustomer(CreateCrmCustomerFormModel model, CancellationToken cancellationToken)
+    public async Task<IActionResult> CreateCustomer(
+        [Bind(Prefix = nameof(CrmCustomersPageViewModel.CreateForm))] CreateCrmCustomerFormModel model,
+        CancellationToken cancellationToken)
     {
         if (!ModelState.IsValid)
-            return View("NewCustomer", model);
+        {
+            PrefixCreateFormModelState();
+            return View("Customers", await BuildCustomersPageAsync(cancellationToken, model, openAddModal: true));
+        }
 
         _db.CrmCustomers.Add(new CrmCustomer
         {
@@ -327,7 +332,10 @@ public sealed class CrmController : Controller
         return RedirectToAction(nameof(SupportTicket), new { id });
     }
 
-    private async Task<CrmCustomersPageViewModel> BuildCustomersPageAsync(CancellationToken cancellationToken)
+    private async Task<CrmCustomersPageViewModel> BuildCustomersPageAsync(
+        CancellationToken cancellationToken,
+        CreateCrmCustomerFormModel? createForm = null,
+        bool openAddModal = false)
     {
         var rows = await _db.CrmCustomers.AsNoTracking()
             .OrderByDescending(c => c.CreatedAtUtc)
@@ -342,7 +350,31 @@ public sealed class CrmController : Controller
             })
             .ToListAsync(cancellationToken);
 
-        return new CrmCustomersPageViewModel { Customers = rows };
+        return new CrmCustomersPageViewModel
+        {
+            Customers = rows,
+            CreateForm = createForm ?? new CreateCrmCustomerFormModel(),
+            OpenAddModal = openAddModal
+        };
+    }
+
+    private void PrefixCreateFormModelState()
+    {
+        var prefix = nameof(CrmCustomersPageViewModel.CreateForm) + ".";
+        var keys = ModelState.Keys
+            .Where(k => !string.IsNullOrEmpty(k) && !k.StartsWith(prefix, StringComparison.Ordinal))
+            .ToList();
+
+        foreach (var key in keys)
+        {
+            if (!ModelState.TryGetValue(key, out var entry) || entry is null)
+                continue;
+
+            var errors = entry.Errors.Select(e => e.ErrorMessage).Where(m => !string.IsNullOrWhiteSpace(m)).ToList();
+            ModelState.Remove(key);
+            foreach (var message in errors)
+                ModelState.AddModelError(prefix + key, message);
+        }
     }
 
     private async Task<CrmLoyaltyPageViewModel> BuildLoyaltyPageAsync(CancellationToken cancellationToken, AdjustLoyaltyPointsFormModel? adjustForm)
