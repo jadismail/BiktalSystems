@@ -5,7 +5,6 @@
 @{
     ViewData["Title"] = "Tickets";
     ViewData["Module"] = "Repairs";
-    ViewData["ModuleSubtitle"] = "Statuses from inspection through delivery.";
     var n = CultureInfo.InvariantCulture;
     var deliveredCount = Model.Tickets.Count(t => t.Status == RepairTicketStatus.Delivered);
     var openCount = Model.Tickets.Count - deliveredCount;
