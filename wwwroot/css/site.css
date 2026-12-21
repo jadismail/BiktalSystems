@@ -6448,9 +6448,11 @@ body.bk-page-inventory .bk-main {
 .bk-po-page .modal-content,
 .bk-po-detail-page .modal-content,
 .bk-returns-page .modal-content,
+.bk-repair-new .modal-content,
 .bk-po-page .modal-body,
 .bk-po-detail-page .modal-body,
-.bk-returns-page .modal-body {
+.bk-returns-page .modal-body,
+.bk-repair-new .modal-body {
   overflow: visible;
 }
 
@@ -6575,11 +6577,13 @@ body.bk-page-inventory .bk-main {
   color: var(--bk-muted);
 }
 
-.bk-debit-new .bk-combo-dd {
+.bk-debit-new .bk-combo-dd,
+.bk-repair-new .bk-combo-dd {
   z-index: 1080;
 }
 
-#bk-new-debit-modal .bk-combo-dd.is-fixed {
+#bk-new-debit-modal .bk-combo-dd.is-fixed,
+#bk-new-repair-modal .bk-combo-dd.is-fixed {
   position: fixed;
   right: auto;
   z-index: 2000;

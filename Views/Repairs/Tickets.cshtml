@@ -69,9 +69,9 @@
                 }
             </div>
         </div>
-        <a asp-action="New" class="btn btn-primary fw-semibold px-4">
+        <button type="button" class="btn btn-primary fw-semibold px-4" data-bs-toggle="modal" data-bs-target="#bk-new-repair-modal" id="bk-open-new-repair">
             <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>New check-in
-        </a>
+        </button>
     </div>
 
     @if (Model.Tickets.Count > 0)
@@ -122,7 +122,7 @@
                                 <div class="bk-empty py-5">
                                     <i class="bi bi-tools d-block fs-1 mb-2 opacity-50" aria-hidden="true"></i>
                                     <p class="fw-semibold mb-1">No repair tickets yet</p>
-                                    <p class="small text-muted mb-0">Click <strong>New check-in</strong> to open the form and log a device.</p>
+                                    <p class="small text-muted mb-0">Click <strong>New check-in</strong> to log a device.</p>
                                 </div>
                             </td>
                         </tr>
@@ -179,7 +179,22 @@
     </div>
 </div>
 
+<partial name="_NewRepairModal" />
+
 @section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+    <script src="~/js/repair-entry.js" asp-append-version="true"></script>
     <script src="~/js/repair-tickets-filter.js" asp-append-version="true"></script>
     <script src="~/js/repair-row-open.js" asp-append-version="true"></script>
+    @if (Model.OpenNewModal)
+    {
+        <script>
+            document.addEventListener('DOMContentLoaded', function () {
+                var el = document.getElementById('bk-new-repair-modal');
+                if (el && window.bootstrap && bootstrap.Modal) {
+                    bootstrap.Modal.getOrCreateInstance(el).show();
+                }
+            });
+        </script>
+    }
 }

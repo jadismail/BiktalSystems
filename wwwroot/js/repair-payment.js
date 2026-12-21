@@ -362,7 +362,7 @@
       if (addCustomerSave) addCustomerSave.disabled = true;
       showAddCustomerError("");
       try {
-        const response = await fetch("/Debits/CreateCustomer", {
+        const response = await fetch("/Repairs/CreateCustomer", {
           method: "POST",
           headers: { RequestVerificationToken: token },
           body: payload,

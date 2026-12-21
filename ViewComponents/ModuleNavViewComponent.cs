@@ -57,8 +57,7 @@ public sealed class ModuleNavViewComponent : ViewComponent
             ],
             ["Repairs"] =
             [
-                new("Tickets", "Tickets"),
-                new("New check-in", "New")
+                new("Tickets", "Tickets")
             ],
             ["Crm"] =
             [

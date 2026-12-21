@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Security.Cryptography;
+using Biktal.Domain.Crm;
 using Biktal.Domain.Repairs;
 using Biktal.Infrastructure.Persistence;
 using Biktal.WebMVC.Models;
@@ -37,19 +38,22 @@ public sealed class RepairsController : Controller
     public IActionResult Index() => RedirectToAction(nameof(Tickets));
 
     [HttpGet]
-    public async Task<IActionResult> Tickets(CancellationToken cancellationToken)
+    public async Task<IActionResult> Tickets(bool add, Guid? customerId, CancellationToken cancellationToken)
     {
         await _cancelledCleanup.PurgeExpiredAsync(cancellationToken);
-        return View(await BuildRepairTicketsPageAsync(cancellationToken));
+
+        var form = new NewRepairTicketFormModel();
+        if (customerId is { } cid && cid != Guid.Empty)
+            form.CrmCustomerId = cid;
+
+        var openModal = add || form.CrmCustomerId != Guid.Empty;
+        return View(await BuildRepairTicketsPageAsync(form, openModal, cancellationToken));
     }
 
     [HttpGet]
-    public async Task<IActionResult> New(CancellationToken cancellationToken)
+    public IActionResult New(Guid? customerId)
     {
-        return View(new NewRepairTicketFormModel
-        {
-            Barcode = await AllocateRepairBarcodeAsync(cancellationToken)
-        });
+        return RedirectToAction(nameof(Tickets), new { add = true, customerId });
     }
 
     [HttpGet]
@@ -61,39 +65,43 @@ public sealed class RepairsController : Controller
 
     [HttpPost]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> CreateTicket(NewRepairTicketFormModel model, CancellationToken cancellationToken)
+    public async Task<IActionResult> CreateTicket(
+        [Bind(Prefix = nameof(RepairTicketsPageViewModel.Form))] NewRepairTicketFormModel model,
+        CancellationToken cancellationToken)
     {
-        var barcode = (model.Barcode ?? string.Empty).Trim().ToUpperInvariant();
-        model.Barcode = barcode;
-
-        if (string.IsNullOrWhiteSpace(barcode))
-            ModelState.AddModelError(nameof(model.Barcode), "Generate a device barcode before creating the ticket.");
-        else if (await _db.RepairTickets.AsNoTracking()
-                     .AnyAsync(t => t.Barcode == barcode, cancellationToken))
-            ModelState.AddModelError(nameof(model.Barcode), "That barcode is already used. Generate a new one.");
+        ViewData["Title"] = "Tickets";
+        ViewData["Module"] = "Repairs";
 
         if (!ModelState.IsValid)
+            return View("Tickets", await BuildRepairTicketsPageAsync(model, openNewModal: true, cancellationToken));
+
+        var customer = await _db.CrmCustomers.AsNoTracking()
+            .FirstOrDefaultAsync(c => c.Id == model.CrmCustomerId && c.IsActive, cancellationToken);
+        if (customer is null)
         {
-            if (string.IsNullOrWhiteSpace(model.Barcode))
-                model.Barcode = await AllocateRepairBarcodeAsync(cancellationToken);
-            return View("New", model);
+            ModelState.AddModelError(
+                $"{nameof(RepairTicketsPageViewModel.Form)}.{nameof(NewRepairTicketFormModel.CrmCustomerId)}",
+                "Choose a customer.");
+            return View("Tickets", await BuildRepairTicketsPageAsync(model, openNewModal: true, cancellationToken));
         }
 
+        var phone = string.IsNullOrWhiteSpace(model.Phone) ? customer.Phone : model.Phone.Trim();
+        var barcode = await AllocateRepairBarcodeAsync(cancellationToken);
         var ticketNumber = await AllocateRepairTicketNumberAsync(cancellationToken);
 
         var ticket = new RepairTicket
         {
             TicketNumber = ticketNumber,
             Barcode = barcode,
-            CustomerName = model.CustomerName.Trim(),
-            Phone = string.IsNullOrWhiteSpace(model.Phone) ? null : model.Phone.Trim(),
-            Email = string.IsNullOrWhiteSpace(model.Email) ? null : model.Email.Trim(),
+            CustomerName = customer.FullName,
+            Phone = string.IsNullOrWhiteSpace(phone) ? null : phone,
+            Email = string.IsNullOrWhiteSpace(customer.Email) ? null : customer.Email,
             DeviceSummary = model.DeviceSummary.Trim(),
             SerialOrImei = string.IsNullOrWhiteSpace(model.SerialOrImei) ? null : model.SerialOrImei.Trim(),
             IssueDescription = model.IssueDescription.Trim(),
             AccessoriesNotes = string.IsNullOrWhiteSpace(model.AccessoriesNotes) ? null : model.AccessoriesNotes.Trim(),
-            EstimatedPrice = model.EstimatedPrice,
-            PartsCost = model.PartsCost,
+            EstimatedPrice = null,
+            PartsCost = null,
             Status = RepairTicketStatus.Intake,
             CreatedAtUtc = DateTimeOffset.UtcNow
         };
@@ -103,6 +111,56 @@ public sealed class RepairsController : Controller
 
         TempData["RepairMessage"] = $"Repair ticket {ticket.TicketNumber} created. Print the barcode label and place it on the device.";
         return RedirectToAction(nameof(Ticket), new { id = ticket.Id, printBarcode = 1 });
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> CreateCustomer(
+        [FromForm] CreateCrmCustomerFormModel model,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(model.FullName))
+            return Json(new { ok = false, error = "Full name is required." });
+
+        if (!string.IsNullOrWhiteSpace(model.Email) &&
+            !new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(model.Email.Trim()))
+            return Json(new { ok = false, error = "Enter a valid email address." });
+
+        var customer = new CrmCustomer
+        {
+            FullName = model.FullName.Trim(),
+            Phone = string.IsNullOrWhiteSpace(model.Phone) ? null : model.Phone.Trim(),
+            Email = string.IsNullOrWhiteSpace(model.Email) ? null : model.Email.Trim(),
+            Company = null,
+            Notes = null,
+            LoyaltyPoints = 0,
+            MarketingOptIn = false,
+            IsActive = true,
+            CreatedAtUtc = DateTimeOffset.UtcNow
+        };
+
+        _db.CrmCustomers.Add(customer);
+        await _db.SaveChangesAsync(cancellationToken);
+
+        var option = new DebitCustomerOptionViewModel
+        {
+            Id = customer.Id,
+            Name = customer.FullName,
+            Phone = customer.Phone,
+            Email = customer.Email
+        };
+        return Json(new
+        {
+            ok = true,
+            customer = new
+            {
+                id = option.Id,
+                name = option.Name,
+                phone = option.Phone,
+                email = option.Email,
+                label = option.Label
+            }
+        });
     }
 
     [HttpGet]
@@ -435,7 +493,10 @@ public sealed class RepairsController : Controller
         return RedirectToAction(nameof(Tickets));
     }
 
-    private async Task<RepairTicketsPageViewModel> BuildRepairTicketsPageAsync(CancellationToken cancellationToken)
+    private async Task<RepairTicketsPageViewModel> BuildRepairTicketsPageAsync(
+        NewRepairTicketFormModel form,
+        bool openNewModal,
+        CancellationToken cancellationToken)
     {
         var list = await _db.RepairTickets.AsNoTracking()
             .OrderByDescending(t => t.CreatedAtUtc)
@@ -452,9 +513,22 @@ public sealed class RepairsController : Controller
             Status = t.Status
         };
 
+        if (form.CrmCustomerId != Guid.Empty && string.IsNullOrWhiteSpace(form.Phone))
+        {
+            var phone = await _db.CrmCustomers.AsNoTracking()
+                .Where(c => c.Id == form.CrmCustomerId)
+                .Select(c => c.Phone)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (!string.IsNullOrWhiteSpace(phone))
+                form.Phone = phone;
+        }
+
         return new RepairTicketsPageViewModel
         {
-            Tickets = list.Select(Map).ToList()
+            Tickets = list.Select(Map).ToList(),
+            Customers = await LoadPaymentCustomersAsync(cancellationToken),
+            Form = form,
+            OpenNewModal = openNewModal
         };
     }
 

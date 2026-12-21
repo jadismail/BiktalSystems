@@ -38,34 +38,29 @@ public sealed class RepairTicketCardViewModel
 public sealed class RepairTicketsPageViewModel
 {
     public IReadOnlyList<RepairTicketCardViewModel> Tickets { get; init; } = Array.Empty<RepairTicketCardViewModel>();
+
+    public IReadOnlyList<DebitCustomerOptionViewModel> Customers { get; init; } =
+        Array.Empty<DebitCustomerOptionViewModel>();
+
+    public NewRepairTicketFormModel Form { get; init; } = new();
+
+    public bool OpenNewModal { get; init; }
 }
 
 public sealed class NewRepairTicketFormModel : IValidatableObject
 {
-    private const decimal MaxMoney = 999_999.99m;
-
-    [Required(ErrorMessage = "Customer name is required.")]
-    [StringLength(256, MinimumLength = 1)]
-    [Display(Name = "Customer name")]
-    public string CustomerName { get; set; } = string.Empty;
+    [Required]
+    [Display(Name = "Customer")]
+    public Guid CrmCustomerId { get; set; }
 
     [StringLength(64)]
-    [Display(Name = "Phone")]
+    [Display(Name = "Phone number")]
     public string? Phone { get; set; }
 
-    [StringLength(256)]
-    [Display(Name = "Email")]
-    public string? Email { get; set; }
-
-    [Required(ErrorMessage = "Device summary is required.")]
+    [Required(ErrorMessage = "Device / model is required.")]
     [StringLength(256, MinimumLength = 1)]
     [Display(Name = "Device / model")]
     public string DeviceSummary { get; set; } = string.Empty;
-
-    [Required(ErrorMessage = "Generate a device barcode before creating the ticket.")]
-    [StringLength(64, MinimumLength = 4)]
-    [Display(Name = "Device barcode")]
-    public string Barcode { get; set; } = string.Empty;
 
     [StringLength(128)]
     [Display(Name = "IMEI / serial")]
@@ -80,22 +75,10 @@ public sealed class NewRepairTicketFormModel : IValidatableObject
     [Display(Name = "Accessories left with device")]
     public string? AccessoriesNotes { get; set; }
 
-    [Display(Name = "Customer quote (USD)")]
-    public decimal? EstimatedPrice { get; set; }
-
-    [Display(Name = "Parts cost (USD)")]
-    public decimal? PartsCost { get; set; }
-
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
-        if (EstimatedPrice is decimal p && (p < 0m || p > MaxMoney))
-            yield return new ValidationResult($"Customer quote must be between 0 and {MaxMoney:N2}.", new[] { nameof(EstimatedPrice) });
-
-        if (PartsCost is decimal c && (c < 0m || c > MaxMoney))
-            yield return new ValidationResult($"Parts cost must be between 0 and {MaxMoney:N2}.", new[] { nameof(PartsCost) });
-
-        if (EstimatedPrice is decimal price && PartsCost is decimal parts && parts > price)
-            yield return new ValidationResult("Parts cost cannot exceed the customer quote.", new[] { nameof(PartsCost) });
+        if (CrmCustomerId == Guid.Empty)
+            yield return new ValidationResult("Choose a customer.", new[] { nameof(CrmCustomerId) });
     }
 }
 
