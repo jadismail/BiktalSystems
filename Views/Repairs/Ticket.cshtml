@@ -59,20 +59,20 @@
     <header class="bk-repair-head mb-3">
         <div class="bk-repair-head-main">
             <h1 class="bk-repair-name mb-0">@Model.CustomerName</h1>
-            <dl class="bk-repair-identity">
-                <div>
-                    <dt>Device</dt>
-                    <dd>@(string.IsNullOrWhiteSpace(Model.DeviceSummary) ? "—" : Model.DeviceSummary)</dd>
+            <div class="bk-repair-identity">
+                <div class="bk-repair-identity-row">
+                    <span class="bk-repair-identity-label">Device</span>
+                    <span class="bk-repair-identity-value">@(string.IsNullOrWhiteSpace(Model.DeviceSummary) ? "—" : Model.DeviceSummary)</span>
                 </div>
-                <div>
-                    <dt>Phone Number</dt>
-                    <dd>@(string.IsNullOrWhiteSpace(Model.Phone) ? "—" : Model.Phone)</dd>
+                <div class="bk-repair-identity-row">
+                    <span class="bk-repair-identity-label">Phone</span>
+                    <span class="bk-repair-identity-value">@(string.IsNullOrWhiteSpace(Model.Phone) ? "—" : Model.Phone)</span>
                 </div>
-                <div class="bk-repair-identity-issue">
-                    <dt>Issue</dt>
-                    <dd>@(string.IsNullOrWhiteSpace(Model.IssueDescription) ? "—" : Model.IssueDescription)</dd>
+                <div class="bk-repair-identity-row bk-repair-identity-issue">
+                    <span class="bk-repair-identity-label">Issue</span>
+                    <span class="bk-repair-identity-value">@(string.IsNullOrWhiteSpace(Model.IssueDescription) ? "—" : Model.IssueDescription)</span>
                 </div>
-            </dl>
+            </div>
         </div>
         <div class="bk-repair-head-side">
             <section class="bk-repair-quote" aria-label="Customer quote">
@@ -167,44 +167,109 @@
     <form asp-action="UpdateTicketEstimate" method="post" id="bk-repair-pricing-form" class="bk-repair-pricing-form">
         @Html.AntiForgeryToken()
         <input type="hidden" name="id" value="@Model.Id" />
-        <fieldset @(Model.IsPostedToAccounts ? "disabled" : null)>
-            <section class="bk-repair-pricing mb-4" aria-label="Pricing">
-                <h2 class="bk-repair-section-title">Pricing</h2>
-                <div class="bk-repair-pricing-row">
-                    <div class="bk-repair-pricing-field">
-                        <label for="repair-estimated-price" class="form-label small fw-bold">Customer quote</label>
-                        <div class="input-group">
-                            <span class="input-group-text">$</span>
-                            <input type="text"
-                                   class="form-control font-monospace"
-                                   id="repair-estimated-price"
-                                   name="estimatedPrice"
-                                   inputmode="decimal"
-                                   placeholder="0.00"
-                                   value="@(Model.EstimatedPrice?.ToString("0.00", CultureInfo.InvariantCulture) ?? "")"
-                                   autocomplete="off" />
-                        </div>
-                    </div>
-                    <div class="bk-repair-pricing-field">
-                        <label for="repair-parts-cost" class="form-label small fw-bold">Parts cost</label>
-                        <div class="input-group">
-                            <span class="input-group-text">$</span>
-                            <input type="text"
-                                   class="form-control font-monospace"
-                                   id="repair-parts-cost"
-                                   name="partsCost"
-                                   inputmode="decimal"
-                                   placeholder="0.00"
-                                   value="@(Model.PartsCost?.ToString("0.00", CultureInfo.InvariantCulture) ?? "")"
-                                   autocomplete="off" />
-                        </div>
-                    </div>
-                    <div class="bk-repair-pricing-action">
-                        <button type="submit" class="btn btn-primary fw-semibold">Save pricing</button>
-                    </div>
-                </div>
-            </section>
 
+        <div class="bk-repair-pricing-barcode mb-4@(string.IsNullOrWhiteSpace(Model.Barcode) ? " bk-repair-pricing-barcode--solo" : null)">
+            <div class="bk-repair-pricing-barcode__pricing">
+                <fieldset @(Model.IsPostedToAccounts ? "disabled" : null)>
+                    <section class="bk-repair-pricing" aria-label="Pricing">
+                        <h2 class="bk-repair-section-title">Pricing</h2>
+                        <div class="bk-repair-pricing-row">
+                            <div class="bk-repair-pricing-field">
+                                <label for="repair-estimated-price" class="form-label small fw-bold">Customer quote</label>
+                                <div class="input-group">
+                                    <span class="input-group-text">$</span>
+                                    <input type="text"
+                                           class="form-control font-monospace"
+                                           id="repair-estimated-price"
+                                           name="estimatedPrice"
+                                           inputmode="decimal"
+                                           placeholder="0.00"
+                                           value="@(Model.EstimatedPrice?.ToString("0.00", CultureInfo.InvariantCulture) ?? "")"
+                                           autocomplete="off" />
+                                </div>
+                            </div>
+                            <div class="bk-repair-pricing-field">
+                                <label for="repair-parts-cost" class="form-label small fw-bold">Parts cost</label>
+                                <div class="input-group">
+                                    <span class="input-group-text">$</span>
+                                    <input type="text"
+                                           class="form-control font-monospace"
+                                           id="repair-parts-cost"
+                                           name="partsCost"
+                                           inputmode="decimal"
+                                           placeholder="0.00"
+                                           value="@(Model.PartsCost?.ToString("0.00", CultureInfo.InvariantCulture) ?? "")"
+                                           autocomplete="off" />
+                                </div>
+                            </div>
+                            <div class="bk-repair-pricing-action">
+                                <button type="submit" class="btn btn-primary fw-semibold">Save pricing</button>
+                            </div>
+                        </div>
+                    </section>
+                </fieldset>
+            </div>
+            @if (!string.IsNullOrWhiteSpace(Model.Barcode))
+            {
+                <div class="bk-repair-pricing-barcode__barcode">
+                    <section class="bk-repair-barcode-box" aria-label="Device barcode label">
+                        <div class="bk-repair-barcode-head">
+                            <h2 class="bk-repair-section-title mb-0">Barcode label</h2>
+                            <button type="button" class="btn btn-outline-primary btn-sm fw-semibold" id="bk-repair-barcode-print">
+                                <i class="bi bi-printer me-1" aria-hidden="true"></i>Print label
+                            </button>
+                        </div>
+                        <div class="bk-repair-barcode-preview">
+                            <svg id="bk-repair-barcode-svg"></svg>
+                            <div class="bk-repair-barcode-meta">
+                                <div class="font-monospace fw-bold">@Model.Barcode</div>
+                                <span class="bk-repair-barcode-line">@Model.DeviceSummary</span>
+                                <span class="bk-repair-barcode-line">@Model.CustomerName</span>
+                            </div>
+                        </div>
+                    </section>
+                </div>
+            }
+        </div>
+
+        <section class="bk-repair-info mb-4" aria-label="Device and customer">
+            <div>
+                <h2 class="bk-repair-section-title">Device</h2>
+                <dl class="bk-repair-facts">
+                    <div>
+                        <dt>IMEI / serial</dt>
+                        <dd>@(string.IsNullOrWhiteSpace(Model.SerialOrImei) ? "—" : Model.SerialOrImei)</dd>
+                    </div>
+                    <div>
+                        <dt>Barcode</dt>
+                        <dd class="font-monospace">@(string.IsNullOrWhiteSpace(Model.Barcode) ? "—" : Model.Barcode)</dd>
+                    </div>
+                    <div>
+                        <dt>Accessories</dt>
+                        <dd>@(string.IsNullOrWhiteSpace(Model.AccessoriesNotes) ? "—" : Model.AccessoriesNotes)</dd>
+                    </div>
+                </dl>
+            </div>
+            <div>
+                <h2 class="bk-repair-section-title">Customer</h2>
+                <dl class="bk-repair-facts">
+                    <div>
+                        <dt>Name</dt>
+                        <dd>@Model.CustomerName</dd>
+                    </div>
+                    <div>
+                        <dt>Phone</dt>
+                        <dd>@(string.IsNullOrWhiteSpace(Model.Phone) ? "—" : Model.Phone)</dd>
+                    </div>
+                    <div>
+                        <dt>Email</dt>
+                        <dd>@(string.IsNullOrWhiteSpace(Model.Email) ? "—" : Model.Email)</dd>
+                    </div>
+                </dl>
+            </div>
+        </section>
+
+        <fieldset @(Model.IsPostedToAccounts ? "disabled" : null)>
             <section class="bk-repair-payment mb-4" aria-label="Payment">
                 <h2 class="bk-repair-section-title">Payment</h2>
                 <div class="bk-repair-pricing-row">
@@ -248,63 +313,6 @@
             </section>
         </fieldset>
     </form>
-
-    <section class="bk-repair-info mb-4" aria-label="Device and customer">
-        <div>
-            <h2 class="bk-repair-section-title">Device</h2>
-            <dl class="bk-repair-facts">
-                <div>
-                    <dt>IMEI / serial</dt>
-                    <dd>@(string.IsNullOrWhiteSpace(Model.SerialOrImei) ? "—" : Model.SerialOrImei)</dd>
-                </div>
-                <div>
-                    <dt>Barcode</dt>
-                    <dd class="font-monospace">@(string.IsNullOrWhiteSpace(Model.Barcode) ? "—" : Model.Barcode)</dd>
-                </div>
-                <div>
-                    <dt>Accessories</dt>
-                    <dd>@(string.IsNullOrWhiteSpace(Model.AccessoriesNotes) ? "—" : Model.AccessoriesNotes)</dd>
-                </div>
-            </dl>
-        </div>
-        <div>
-            <h2 class="bk-repair-section-title">Customer</h2>
-            <dl class="bk-repair-facts">
-                <div>
-                    <dt>Name</dt>
-                    <dd>@Model.CustomerName</dd>
-                </div>
-                <div>
-                    <dt>Phone</dt>
-                    <dd>@(string.IsNullOrWhiteSpace(Model.Phone) ? "—" : Model.Phone)</dd>
-                </div>
-                <div>
-                    <dt>Email</dt>
-                    <dd>@(string.IsNullOrWhiteSpace(Model.Email) ? "—" : Model.Email)</dd>
-                </div>
-            </dl>
-        </div>
-    </section>
-
-    @if (!string.IsNullOrWhiteSpace(Model.Barcode))
-    {
-        <section class="bk-repair-barcode-box" aria-label="Device barcode label">
-            <div class="bk-repair-barcode-head">
-                <h2 class="bk-repair-section-title mb-0">Barcode label</h2>
-                <button type="button" class="btn btn-outline-primary btn-sm fw-semibold" id="bk-repair-barcode-print">
-                    <i class="bi bi-printer me-1" aria-hidden="true"></i>Print label
-                </button>
-            </div>
-            <div class="bk-repair-barcode-preview">
-                <svg id="bk-repair-barcode-svg"></svg>
-                <div class="bk-repair-barcode-meta">
-                    <div class="font-monospace fw-bold">@Model.Barcode</div>
-                    <span class="bk-repair-barcode-line">@Model.DeviceSummary</span>
-                    <span class="bk-repair-barcode-line">@Model.CustomerName</span>
-                </div>
-            </div>
-        </section>
-    }
 </div>
 
 @section Scripts {

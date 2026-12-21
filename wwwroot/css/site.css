@@ -7571,43 +7571,56 @@ body.bk-page-inventory .bk-main {
 }
 
 .bk-repair-identity {
-  display: grid;
-  grid-template-columns: max-content max-content;
-  gap: 0.85rem 2.25rem;
+  display: flex;
+  flex-direction: column;
   margin: 0.95rem 0 0;
-  width: fit-content;
-  max-width: 100%;
+  max-width: 34rem;
+  border: 1px solid var(--bk-border);
+  border-radius: var(--bk-radius);
+  background: var(--bk-surface);
+  box-shadow: var(--bk-shadow);
+  overflow: hidden;
 }
 
-.bk-repair-identity > div {
-  min-width: 0;
+.bk-repair-identity-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+  padding: 0.75rem 1rem;
+  border-top: 1px solid var(--bk-border);
 }
 
-.bk-repair-identity dt {
-  margin: 0;
+.bk-repair-identity-row:first-child {
+  border-top: 0;
+}
+
+.bk-repair-identity-label {
+  flex: 0 0 4.75rem;
   color: var(--bk-muted);
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 800;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
+  line-height: 1.45;
+  padding-top: 0.12rem;
 }
 
-.bk-repair-identity dd {
-  margin: 0.2rem 0 0;
-  font-size: 1.08rem;
-  font-weight: 800;
-  line-height: 1.3;
+.bk-repair-identity-value {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1.35;
   overflow-wrap: anywhere;
+  color: var(--bk-text);
 }
 
 .bk-repair-identity-issue {
-  grid-column: 1 / -1;
+  background: color-mix(in srgb, var(--bk-accent-2) 8%, var(--bk-surface));
 }
 
-@media (max-width: 575.98px) {
-  .bk-repair-identity {
-    grid-template-columns: 1fr;
-  }
+.bk-repair-identity-issue .bk-repair-identity-value {
+  font-weight: 800;
 }
 
 .bk-repair-head {
@@ -7741,6 +7754,42 @@ body.bk-page-inventory .bk-main {
   padding: 0;
   border: 0;
   min-width: 0;
+}
+
+.bk-repair-pricing-barcode {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1rem;
+  align-items: stretch;
+}
+
+.bk-repair-pricing-barcode__pricing,
+.bk-repair-pricing-barcode__barcode {
+  min-width: 0;
+}
+
+.bk-repair-pricing-barcode__pricing fieldset {
+  height: 100%;
+}
+
+.bk-repair-pricing-barcode .bk-repair-pricing,
+.bk-repair-pricing-barcode .bk-repair-barcode-box {
+  height: 100%;
+  margin-bottom: 0;
+}
+
+@media (min-width: 768px) {
+  .bk-repair-pricing-barcode:not(.bk-repair-pricing-barcode--solo) {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  }
+
+  .bk-repair-pricing-barcode__pricing {
+    grid-column: 1;
+  }
+
+  .bk-repair-pricing-barcode__barcode {
+    grid-column: 2;
+  }
 }
 
 .bk-repair-pricing-row {
