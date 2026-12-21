@@ -102,6 +102,8 @@
                     <input type="hidden" name="status" id="bk-repair-status-value" value="@((int)Model.Status)" />
                     <input type="hidden" name="amountPaidCash" value="" />
                     <input type="hidden" name="amountPaidWhish" value="" />
+                    <input type="hidden" name="amountPaidDebit" value="" />
+                    <input type="hidden" name="paymentCrmCustomerId" value="" />
                     <div class="bk-repair-status-picker" data-repair-status-picker>
                         <button type="button"
                                 class="bk-repair-status-toggle @StatusNavClass(Model.Status)"
@@ -147,13 +149,20 @@
         </div>
     </header>
 
-    @if (Model.AmountPaidCash + Model.AmountPaidWhish > 0m)
+    @if (Model.AmountPaidTotal > 0m)
     {
         <section class="bk-repair-secondary mb-4" aria-label="Paid">
             <div>
                 <span>Paid</span>
-                <strong>@((Model.AmountPaidCash + Model.AmountPaidWhish).ToString("C", money))</strong>
+                <strong>@Model.AmountPaidTotal.ToString("C", money)</strong>
             </div>
+            @if (Model.AmountPaidDebit > 0m)
+            {
+                <div>
+                    <span>On debit</span>
+                    <strong>@Model.AmountPaidDebit.ToString("C", money)</strong>
+                </div>
+            }
         </section>
     }
 
@@ -161,7 +170,7 @@
     {
         <p class="bk-repair-posted mb-3">
             Posted to Accounts — Cash @Model.AmountPaidCash.ToString("C", money),
-            Whish @Model.AmountPaidWhish.ToString("C", money).
+            Whish @Model.AmountPaidWhish.ToString("C", money)@(Model.AmountPaidDebit > 0m ? $", Debit {Model.AmountPaidDebit.ToString("C", money)}" : "").
         </p>
     }
     <form asp-action="UpdateTicketEstimate" method="post" id="bk-repair-pricing-form" class="bk-repair-pricing-form">
@@ -270,77 +279,152 @@
         </section>
 
         <fieldset @(Model.IsPostedToAccounts ? "disabled" : null)>
-            <section class="bk-repair-payment mb-4" aria-label="Payment">
-                <h2 class="bk-repair-section-title">Payment</h2>
-                <div class="bk-repair-pricing-row">
-                    <div class="bk-repair-pricing-field">
-                        <label for="repair-paid-cash" class="form-label small fw-bold">Cash</label>
-                        <div class="input-group">
-                            <span class="input-group-text">$</span>
-                            <input type="text"
-                                   class="form-control font-monospace"
-                                   id="repair-paid-cash"
-                                   name="amountPaidCash"
-                                   inputmode="decimal"
-                                   placeholder="0.00"
-                                   value="@(Model.AmountPaidCash > 0m ? Model.AmountPaidCash.ToString("0.00", CultureInfo.InvariantCulture) : "")"
-                                   autocomplete="off" />
-                        </div>
-                    </div>
-                    <div class="bk-repair-pricing-field">
-                        <label for="repair-paid-whish" class="form-label small fw-bold">Whish</label>
-                        <div class="input-group">
-                            <span class="input-group-text">$</span>
-                            <input type="text"
-                                   class="form-control font-monospace"
-                                   id="repair-paid-whish"
-                                   name="amountPaidWhish"
-                                   inputmode="decimal"
-                                   placeholder="0.00"
-                                   value="@(Model.AmountPaidWhish > 0m ? Model.AmountPaidWhish.ToString("0.00", CultureInfo.InvariantCulture) : "")"
-                                   autocomplete="off" />
-                        </div>
-                    </div>
-                    <div class="bk-repair-pricing-action">
-                        <button type="submit" class="btn btn-primary fw-semibold">Save payment</button>
+            <section class="bk-repair-payment mb-4" aria-label="Payment" id="bk-repair-payment">
+                <div class="bk-repair-payment-head">
+                    <h2 class="bk-repair-section-title mb-0">Payment</h2>
+                    <div class="bk-pos-v2-pay-quick" role="group" aria-label="Quick payment">
+                        <button type="button" class="bk-pos-v2-pay-quick-btn bk-pos-v2-pay-quick-btn--cash" data-repair-pay-all="Cash" title="Pay full quote in cash">Cash</button>
+                        <button type="button" class="bk-pos-v2-pay-quick-btn bk-pos-v2-pay-quick-btn--whish" data-repair-pay-all="Whish" title="Pay full quote with Whish">Whish</button>
+                        <button type="button" class="bk-pos-v2-pay-quick-btn bk-pos-v2-pay-quick-btn--debit" data-repair-pay-all="Debit" title="Put the full quote on customer debit">Debit</button>
                     </div>
                 </div>
-                <div class="bk-repair-pay-shortcuts">
-                    <button type="button" class="btn btn-outline-secondary btn-sm" id="bk-repair-pay-all-cash">All cash</button>
-                    <button type="button" class="btn btn-outline-secondary btn-sm" id="bk-repair-pay-all-whish">All Whish</button>
-                    <span>Cash + Whish must equal the quote before Delivered.</span>
+
+                <div class="bk-pos-v2-payment-split bk-repair-payment-split">
+                    <div class="bk-pos-v2-payment-row">
+                        <span class="bk-pos-v2-payment-label"><i class="bi bi-cash-stack" aria-hidden="true"></i> Cash</span>
+                        <input type="text"
+                               class="form-control font-monospace bk-pos-v2-payment-input"
+                               id="repair-paid-cash"
+                               name="amountPaidCash"
+                               inputmode="decimal"
+                               placeholder="0.00"
+                               value="@(Model.AmountPaidCash > 0m ? Model.AmountPaidCash.ToString("0.00", CultureInfo.InvariantCulture) : "")"
+                               autocomplete="off"
+                               data-repair-pay-method="Cash" />
+                        <button type="button" class="bk-pos-v2-payment-fill" data-repair-pay-fill="Cash">Rest</button>
+                    </div>
+                    <div class="bk-pos-v2-payment-row">
+                        <span class="bk-pos-v2-payment-label"><i class="bi bi-phone" aria-hidden="true"></i> Whish</span>
+                        <input type="text"
+                               class="form-control font-monospace bk-pos-v2-payment-input"
+                               id="repair-paid-whish"
+                               name="amountPaidWhish"
+                               inputmode="decimal"
+                               placeholder="0.00"
+                               value="@(Model.AmountPaidWhish > 0m ? Model.AmountPaidWhish.ToString("0.00", CultureInfo.InvariantCulture) : "")"
+                               autocomplete="off"
+                               data-repair-pay-method="Whish" />
+                        <button type="button" class="bk-pos-v2-payment-fill" data-repair-pay-fill="Whish">Rest</button>
+                    </div>
+                    <div class="bk-pos-v2-payment-row">
+                        <span class="bk-pos-v2-payment-label"><i class="bi bi-journal-text" aria-hidden="true"></i> Debit</span>
+                        <input type="text"
+                               class="form-control font-monospace bk-pos-v2-payment-input"
+                               id="repair-paid-debit"
+                               name="amountPaidDebit"
+                               inputmode="decimal"
+                               placeholder="0.00"
+                               value="@(Model.AmountPaidDebit > 0m ? Model.AmountPaidDebit.ToString("0.00", CultureInfo.InvariantCulture) : "")"
+                               autocomplete="off"
+                               data-repair-pay-method="Debit" />
+                        <button type="button" class="bk-pos-v2-payment-fill" data-repair-pay-fill="Debit">Rest</button>
+                    </div>
+                </div>
+
+                <div class="bk-pos-v2-payment-status" id="bk-repair-pay-status">
+                    <span>Paid <strong id="bk-repair-pay-paid">$0.00</strong></span>
+                    <span class="bk-pos-v2-payment-remaining" id="bk-repair-pay-remaining-wrap">Due <strong id="bk-repair-pay-remaining">$0.00</strong></span>
+                </div>
+
+                <div class="bk-repair-pay-customer @(Model.AmountPaidDebit > 0m ? "" : "d-none")" id="bk-repair-pay-customer">
+                    <label class="form-label small fw-bold" for="bk-repair-customer-search">Debit customer</label>
+                    <div class="bk-debit-customer-row">
+                        <div class="bk-combo flex-grow-1" id="bk-repair-customer-combo">
+                            <input type="hidden"
+                                   name="paymentCrmCustomerId"
+                                   id="bk-repair-customer-id"
+                                   value="@(Model.PaymentCrmCustomerId?.ToString() ?? "")" />
+                            <div class="bk-combo-field">
+                                <i class="bi bi-search bk-combo-icon" aria-hidden="true"></i>
+                                <input type="text"
+                                       id="bk-repair-customer-search"
+                                       class="form-control bk-combo-input"
+                                       autocomplete="off"
+                                       placeholder="Type to search customers…"
+                                       value="@(Model.PaymentCrmCustomerLabel ?? "")"
+                                       aria-autocomplete="list"
+                                       aria-controls="bk-repair-customer-dd"
+                                       aria-expanded="false" />
+                            </div>
+                            <div class="bk-combo-dd d-none" id="bk-repair-customer-dd" role="listbox"></div>
+                        </div>
+                        <button type="button" class="btn btn-outline-primary fw-semibold" id="bk-repair-add-customer" title="Add customer">
+                            <i class="bi bi-person-plus" aria-hidden="true"></i>
+                            <span class="d-none d-sm-inline ms-1">Add customer</span>
+                        </button>
+                    </div>
+                    <p class="form-text small mb-0 mt-1">Required when any amount is on debit. Pick a registered customer or add a new one.</p>
+                </div>
+
+                <div class="bk-repair-pay-actions">
+                    <button type="submit" class="btn btn-primary fw-semibold" id="bk-repair-record-payment">Record payment</button>
+                    <span class="bk-repair-pay-hint">Cash + Whish + Debit must equal the quote before Delivered.</span>
                 </div>
             </section>
         </fieldset>
     </form>
 </div>
 
+@{
+    var customerJson = System.Text.Json.JsonSerializer.Serialize(
+        Model.Customers.Select(c => new { id = c.Id, name = c.Name, phone = c.Phone, email = c.Email, label = c.Label }),
+        new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase });
+}
+<script type="application/json" id="bk-repair-customers-json">@Html.Raw(customerJson)</script>
+
+<div class="modal fade" id="bk-repair-add-customer-modal" tabindex="-1" aria-labelledby="bk-repair-add-customer-modal-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg">
+            <div class="modal-header border-0 pb-0">
+                <h2 class="modal-title h5 fw-bold" id="bk-repair-add-customer-modal-title">Add customer</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body pt-2">
+                <form id="bk-repair-add-customer-form" novalidate>
+                    <div class="alert alert-danger py-2 small mb-3 d-none" id="bk-repair-add-customer-error" role="alert"></div>
+                    <div class="row g-3">
+                        <div class="col-12">
+                            <label class="form-label small fw-bold" for="bk-repair-new-cust-name">Full name</label>
+                            <input type="text" class="form-control" id="bk-repair-new-cust-name" autocomplete="name" required value="@Model.CustomerName" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold" for="bk-repair-new-cust-phone">Phone</label>
+                            <input type="tel" class="form-control" id="bk-repair-new-cust-phone" autocomplete="tel" value="@(Model.Phone ?? "")" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold" for="bk-repair-new-cust-email">Email</label>
+                            <input type="email" class="form-control" id="bk-repair-new-cust-email" autocomplete="email" value="@(Model.Email ?? "")" />
+                        </div>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer border-0 pt-0">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" form="bk-repair-add-customer-form" class="btn btn-primary fw-semibold" id="bk-repair-add-customer-save">Save customer</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 @section Scripts {
+    <script src="~/js/repair-payment.js" asp-append-version="true"></script>
     <script>
       document.addEventListener('DOMContentLoaded', function () {
-        var quoteEl = document.getElementById('repair-estimated-price');
-        var cashEl = document.getElementById('repair-paid-cash');
-        var whishEl = document.getElementById('repair-paid-whish');
-        var allCashBtn = document.getElementById('bk-repair-pay-all-cash');
-        var allWhishBtn = document.getElementById('bk-repair-pay-all-whish');
-
-        function quoteValue() {
-          if (!quoteEl) return '';
-          return (quoteEl.value || '').trim();
-        }
-
-        if (allCashBtn && cashEl && whishEl) {
-          allCashBtn.addEventListener('click', function () {
-            cashEl.value = quoteValue();
-            whishEl.value = '';
-          });
-        }
-        if (allWhishBtn && cashEl && whishEl) {
-          allWhishBtn.addEventListener('click', function () {
-            whishEl.value = quoteValue();
-            cashEl.value = '';
-          });
-        }
+        window.BiktalRepairPayment?.init({
+          ticketCustomerName: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.CustomerName)),
+          ticketCustomerPhone: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Phone ?? "")),
+          ticketCustomerEmail: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Email ?? ""))
+        });
 
         var statusForm = document.getElementById('bk-repair-status-form');
         var statusSelect = document.getElementById('bk-repair-status-select');
@@ -349,6 +433,10 @@
         var statusToggle = document.getElementById('bk-repair-status-toggle');
         var statusLabel = document.getElementById('bk-repair-status-label');
         var statusMenu = document.getElementById('bk-repair-status-menu');
+        var cashEl = document.getElementById('repair-paid-cash');
+        var whishEl = document.getElementById('repair-paid-whish');
+        var debitEl = document.getElementById('repair-paid-debit');
+        var customerIdEl = document.getElementById('bk-repair-customer-id');
 
         function setStatusMenuOpen(open) {
           if (!statusToggle || !statusMenu) return;
@@ -397,10 +485,14 @@
             statusValue.value = selected;
             var cashInput = statusForm.querySelector('input[name="amountPaidCash"]');
             var whishInput = statusForm.querySelector('input[name="amountPaidWhish"]');
+            var debitInput = statusForm.querySelector('input[name="amountPaidDebit"]');
+            var customerInput = statusForm.querySelector('input[name="paymentCrmCustomerId"]');
             if (selected === statusForm.getAttribute('data-delivered-status')) {
               statusForm.action = statusForm.getAttribute('data-deliver-url');
               if (cashInput) cashInput.value = cashEl ? cashEl.value : '';
               if (whishInput) whishInput.value = whishEl ? whishEl.value : '';
+              if (debitInput) debitInput.value = debitEl ? debitEl.value : '';
+              if (customerInput) customerInput.value = customerIdEl ? customerIdEl.value : '';
             } else {
               statusForm.action = statusForm.getAttribute('data-update-url');
             }

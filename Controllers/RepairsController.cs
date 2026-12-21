@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using Biktal.Domain.Repairs;
-using Biktal.Infrastructure.Finance;
 using Biktal.Infrastructure.Persistence;
 using Biktal.WebMVC.Models;
 using Biktal.WebMVC.Security;
@@ -18,16 +17,19 @@ public sealed class RepairsController : Controller
     private const decimal MaxRepairEstimate = 999_999.99m;
 
     private readonly ApplicationDbContext _db;
-    private readonly RepairDeliveryPostingService _repairDelivery;
+    private readonly RepairDeliveryOrchestrator _repairDelivery;
+    private readonly RepairTicketPaymentExtrasStore _paymentExtras;
     private readonly CancelledRepairCleanupService _cancelledCleanup;
 
     public RepairsController(
         ApplicationDbContext db,
-        RepairDeliveryPostingService repairDelivery,
+        RepairDeliveryOrchestrator repairDelivery,
+        RepairTicketPaymentExtrasStore paymentExtras,
         CancelledRepairCleanupService cancelledCleanup)
     {
         _db = db;
         _repairDelivery = repairDelivery;
+        _paymentExtras = paymentExtras;
         _cancelledCleanup = cancelledCleanup;
     }
 
@@ -114,6 +116,25 @@ public sealed class RepairsController : Controller
         if (ticket is null)
             return NotFound();
 
+        var extras = await _paymentExtras.LoadAsync(id, cancellationToken);
+        var customers = await LoadPaymentCustomersAsync(cancellationToken);
+        string? paymentCustomerLabel = null;
+        if (extras.PaymentCrmCustomerId is Guid cid)
+        {
+            paymentCustomerLabel = customers.FirstOrDefault(c => c.Id == cid)?.Label;
+            if (paymentCustomerLabel is null)
+            {
+                var crm = await _db.CrmCustomers.AsNoTracking()
+                    .Where(c => c.Id == cid)
+                    .Select(c => new { c.FullName, c.Phone })
+                    .FirstOrDefaultAsync(cancellationToken);
+                if (crm is not null)
+                    paymentCustomerLabel = string.IsNullOrWhiteSpace(crm.Phone)
+                        ? crm.FullName
+                        : $"{crm.FullName} · {crm.Phone}";
+            }
+        }
+
         var vm = new RepairTicketDetailViewModel
         {
             Id = ticket.Id,
@@ -131,6 +152,10 @@ public sealed class RepairsController : Controller
             PartsCost = ticket.PartsCost,
             AmountPaidCash = ticket.AmountPaidCash,
             AmountPaidWhish = ticket.AmountPaidWhish,
+            AmountPaidDebit = extras.AmountPaidDebit,
+            PaymentCrmCustomerId = extras.PaymentCrmCustomerId,
+            PaymentCrmCustomerLabel = paymentCustomerLabel,
+            Customers = customers,
             IsPostedToAccounts = ticket.JournalEntryId is not null,
             CreatedAtUtc = ticket.CreatedAtUtc,
             CanDelete = ticket.Status == RepairTicketStatus.Intake || ticket.Status == RepairTicketStatus.Cancelled
@@ -152,7 +177,7 @@ public sealed class RepairsController : Controller
 
         if (status == RepairTicketStatus.Delivered)
         {
-            TempData["RepairError"] = "Use Delivered with Cash and Whish amounts from Pricing & margin.";
+            TempData["RepairError"] = "Use Delivered with Cash, Whish, and Debit amounts from Payment.";
             return RedirectToAction(nameof(Ticket), new { id });
         }
 
@@ -183,6 +208,8 @@ public sealed class RepairsController : Controller
         Guid id,
         string? amountPaidCash,
         string? amountPaidWhish,
+        string? amountPaidDebit,
+        Guid? paymentCrmCustomerId,
         CancellationToken cancellationToken)
     {
         if (!TryParseOptionalMoney(amountPaidCash, out var cash, out var cashError))
@@ -197,10 +224,18 @@ public sealed class RepairsController : Controller
             return RedirectToAction(nameof(Ticket), new { id });
         }
 
+        if (!TryParseOptionalMoney(amountPaidDebit, out var debit, out var debitError))
+        {
+            TempData["RepairError"] = debitError!;
+            return RedirectToAction(nameof(Ticket), new { id });
+        }
+
         var result = await _repairDelivery.DeliverAsync(
             id,
             cash ?? 0m,
             whish ?? 0m,
+            debit ?? 0m,
+            paymentCrmCustomerId,
             cancellationToken);
 
         if (!result.Success)
@@ -213,8 +248,13 @@ public sealed class RepairsController : Controller
         var sessionNote = result.LinkedToCashboxSession
             ? "Posted to the open Accounts session."
             : "Posted to the ledger (no open Accounts session).";
+        var debitNote = result.AmountPaidDebit > 0m && !string.IsNullOrWhiteSpace(result.DebitPlanNumber)
+            ? $" Debit {result.AmountPaidDebit.ToString("C", money)} opened as {result.DebitPlanNumber}."
+            : result.AmountPaidDebit > 0m
+                ? $" Debit {result.AmountPaidDebit.ToString("C", money)}."
+                : "";
         TempData["RepairMessage"] =
-            $"Delivered — Cash {result.AmountPaidCash.ToString("C", money)}, Whish {result.AmountPaidWhish.ToString("C", money)}. {sessionNote}";
+            $"Delivered — Cash {result.AmountPaidCash.ToString("C", money)}, Whish {result.AmountPaidWhish.ToString("C", money)}.{debitNote} {sessionNote}";
 
         return RedirectToAction(nameof(Ticket), new { id });
     }
@@ -227,6 +267,8 @@ public sealed class RepairsController : Controller
         string? partsCost,
         string? amountPaidCash,
         string? amountPaidWhish,
+        string? amountPaidDebit,
+        Guid? paymentCrmCustomerId,
         CancellationToken cancellationToken)
     {
         if (!TryParseOptionalMoney(estimatedPrice, out var price, out var priceError))
@@ -253,6 +295,12 @@ public sealed class RepairsController : Controller
             return RedirectToAction(nameof(Ticket), new { id });
         }
 
+        if (!TryParseOptionalMoney(amountPaidDebit, out var debit, out var debitError))
+        {
+            TempData["RepairError"] = debitError!;
+            return RedirectToAction(nameof(Ticket), new { id });
+        }
+
         if (price is decimal p && cost is decimal c && c > p)
         {
             TempData["RepairError"] = "Parts cost cannot exceed the customer quote.";
@@ -261,10 +309,28 @@ public sealed class RepairsController : Controller
 
         var paidCash = cash ?? 0m;
         var paidWhish = whish ?? 0m;
-        if (price is decimal quote && quote > 0m && paidCash + paidWhish > quote + 0.01m)
+        var paidDebit = debit ?? 0m;
+        if (price is decimal quote && quote > 0m && paidCash + paidWhish + paidDebit > quote + 0.01m)
         {
-            TempData["RepairError"] = "Cash + Whish cannot exceed the customer quote.";
+            TempData["RepairError"] = "Cash + Whish + Debit cannot exceed the customer quote.";
             return RedirectToAction(nameof(Ticket), new { id });
+        }
+
+        if (paidDebit > 0m && (paymentCrmCustomerId is null || paymentCrmCustomerId == Guid.Empty))
+        {
+            TempData["RepairError"] = "Choose a registered customer when putting any amount on debit.";
+            return RedirectToAction(nameof(Ticket), new { id });
+        }
+
+        if (paidDebit > 0m && paymentCrmCustomerId is Guid customerId)
+        {
+            var customerExists = await _db.CrmCustomers.AsNoTracking()
+                .AnyAsync(c => c.Id == customerId && c.IsActive, cancellationToken);
+            if (!customerExists)
+            {
+                TempData["RepairError"] = "Customer not found or inactive.";
+                return RedirectToAction(nameof(Ticket), new { id });
+            }
         }
 
         var ticket = await _db.RepairTickets.FirstOrDefaultAsync(t => t.Id == id, cancellationToken);
@@ -285,12 +351,41 @@ public sealed class RepairsController : Controller
             ticket.ModifiedAtUtc = DateTimeOffset.UtcNow;
         await _db.SaveChangesAsync(cancellationToken);
 
+        await _paymentExtras.SaveAsync(
+            id,
+            paidDebit,
+            paidDebit > 0m ? paymentCrmCustomerId : null,
+            cancellationToken);
+
         var money = CultureInfo.GetCultureInfo("en-US");
-        TempData["RepairMessage"] = price is null && cost is null && paidCash == 0m && paidWhish == 0m
-            ? "Quote, parts cost, and payments cleared."
-            : $"Pricing updated — quote {(price?.ToString("C", money) ?? "—")}, cash {paidCash.ToString("C", money)}, Whish {paidWhish.ToString("C", money)}.";
+        if (price is null && cost is null && paidCash == 0m && paidWhish == 0m && paidDebit == 0m)
+        {
+            TempData["RepairMessage"] = "Quote, parts cost, and payments cleared.";
+        }
+        else
+        {
+            var debitPart = paidDebit > 0m ? $", debit {paidDebit.ToString("C", money)}" : "";
+            TempData["RepairMessage"] =
+                $"Updated — quote {(price?.ToString("C", money) ?? "—")}, cash {paidCash.ToString("C", money)}, Whish {paidWhish.ToString("C", money)}{debitPart}.";
+        }
 
         return RedirectToAction(nameof(Ticket), new { id });
+    }
+
+    private async Task<IReadOnlyList<DebitCustomerOptionViewModel>> LoadPaymentCustomersAsync(
+        CancellationToken cancellationToken)
+    {
+        return await _db.CrmCustomers.AsNoTracking()
+            .Where(c => c.IsActive)
+            .OrderBy(c => c.FullName)
+            .Select(c => new DebitCustomerOptionViewModel
+            {
+                Id = c.Id,
+                Name = c.FullName,
+                Phone = c.Phone,
+                Email = c.Email
+            })
+            .ToListAsync(cancellationToken);
     }
 
     private static bool TryParseOptionalMoney(string? rawInput, out decimal? value, out string? error)

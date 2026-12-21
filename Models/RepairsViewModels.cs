@@ -131,7 +131,18 @@ public sealed class RepairTicketDetailViewModel
 
     public decimal AmountPaidWhish { get; init; }
 
+    public decimal AmountPaidDebit { get; init; }
+
+    public Guid? PaymentCrmCustomerId { get; init; }
+
+    public string? PaymentCrmCustomerLabel { get; init; }
+
+    public IReadOnlyList<DebitCustomerOptionViewModel> Customers { get; init; } =
+        Array.Empty<DebitCustomerOptionViewModel>();
+
     public bool IsPostedToAccounts { get; init; }
+
+    public decimal AmountPaidTotal => AmountPaidCash + AmountPaidWhish + AmountPaidDebit;
 
     public decimal? MarginAmount =>
         EstimatedPrice is { } rev && PartsCost is { } cost ? rev - cost : null;

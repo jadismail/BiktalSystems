@@ -55,6 +55,8 @@ builder.Services.AddScoped<DatabaseBackupService>();
 builder.Services.AddHostedService<WeeklyBackupHostedService>();
 builder.Services.AddScoped<CancelledRepairCleanupService>();
 builder.Services.AddHostedService<CancelledRepairCleanupHostedService>();
+builder.Services.AddScoped<RepairTicketPaymentExtrasStore>();
+builder.Services.AddScoped<RepairDeliveryOrchestrator>();
 builder.Services.AddSingleton<Biktal.WebMVC.Services.WhishVoucherPriceStore>();
 builder.Services.AddSingleton<Biktal.WebMVC.Services.WhishAirtimePriceStore>();
 builder.Services.AddSingleton<Biktal.WebMVC.Services.WhishMobileCreditsPriceStore>();
@@ -101,25 +103,25 @@ app.UseAuthorization();
 
 app.MapStaticAssets();
 
-app.MapMethods("/Installments", ["GET", "HEAD"], (HttpContext context) =>
+app.MapMethods("/Installments", new[] { "GET", "HEAD" }, (HttpContext context) =>
 {
-    var query = context.Request.QueryString.HasValue ? context.Request.QueryString.Value : "";
-    return Results.Redirect("/Debits" + query);
+    var qs = context.Request.QueryString.HasValue ? context.Request.QueryString.Value : "";
+    return Results.Redirect("/Debits" + qs);
 });
-app.MapMethods("/Installments/{**path}", ["GET", "HEAD"], (string path, HttpContext context) =>
+app.MapMethods("/Installments/{**path}", new[] { "GET", "HEAD" }, (string path, HttpContext context) =>
 {
-    var query = context.Request.QueryString.HasValue ? context.Request.QueryString.Value : "";
-    return Results.Redirect("/Debits/" + path + query);
+    var qs = context.Request.QueryString.HasValue ? context.Request.QueryString.Value : "";
+    return Results.Redirect("/Debits/" + path + qs);
 });
-app.MapMethods("/Katsh", ["GET", "HEAD"], (HttpContext context) =>
+app.MapMethods("/Katsh", new[] { "GET", "HEAD" }, (HttpContext context) =>
 {
-    var query = context.Request.QueryString.HasValue ? context.Request.QueryString.Value : "";
-    return Results.Redirect("/Whish" + query);
+    var qs = context.Request.QueryString.HasValue ? context.Request.QueryString.Value : "";
+    return Results.Redirect("/Whish" + qs);
 });
-app.MapMethods("/Katsh/{**path}", ["GET", "HEAD"], (string path, HttpContext context) =>
+app.MapMethods("/Katsh/{**path}", new[] { "GET", "HEAD" }, (string path, HttpContext context) =>
 {
-    var query = context.Request.QueryString.HasValue ? context.Request.QueryString.Value : "";
-    return Results.Redirect("/Whish/" + path + query);
+    var qs = context.Request.QueryString.HasValue ? context.Request.QueryString.Value : "";
+    return Results.Redirect("/Whish/" + path + qs);
 });
 
 app.MapControllerRoute(
@@ -136,6 +138,8 @@ using (var scope = app.Services.CreateScope())
     {
         var db = services.GetRequiredService<ApplicationDbContext>();
         await db.Database.MigrateAsync();
+        await services.GetRequiredService<RepairTicketPaymentExtrasStore>()
+            .EnsureSchemaAsync();
 
         async Task RunSeedAsync(string name, Func<Task> seed)
         {
@@ -175,7 +179,6 @@ using (var scope = app.Services.CreateScope())
                 storeAlreadyInitialized);
         }
 
-        // Structural seeds the app needs to operate (chart of accounts, tax/cashbox accounts, settings, login).
         await RunSeedAsync("Finance", () => FinanceDataSeeder.SeedIfEmptyAsync(db));
         await RunSeedAsync("FinanceSalesTax", () => FinanceDataSeeder.EnsureSalesTaxPayableAccountAsync(db));
         await RunSeedAsync("FinanceInventoryAccounts", () => FinanceDataSeeder.EnsureInventoryMovementAccountsAsync(db));
