@@ -4,7 +4,9 @@
 @{
     ViewData["Title"] = Model.TicketNumber;
     ViewData["Module"] = "Repairs";
-    ViewData["ModuleSubtitle"] = "Ticket detail and workflow.";
+    ViewData["ModuleSubtitle"] = Model.CustomerName;
+    ViewData["ModuleNavEndLabel"] = "Back to list";
+    ViewData["ModuleNavEndAction"] = "Tickets";
     var money = CultureInfo.GetCultureInfo("en-US");
     string StatusNavClass(RepairTicketStatus s) => s switch
     {
@@ -19,15 +21,25 @@
     };
 }
 
-<div class="container pb-5 pt-3 bk-repairs">
+<div class="container pb-5 pt-3 bk-repairs bk-repair-detail">
     @await Component.InvokeAsync("ModuleNav")
 
-    <nav class="bk-crm-bc mb-2" aria-label="Breadcrumb">
-        <ol class="breadcrumb small mb-0">
-            <li class="breadcrumb-item"><a asp-action="Tickets">Tickets</a></li>
-            <li class="breadcrumb-item active" aria-current="page">@Model.TicketNumber</li>
-        </ol>
-    </nav>
+    <div class="bk-repair-detail-top mb-3">
+        <nav class="bk-crm-bc" aria-label="Breadcrumb">
+            <ol class="breadcrumb small mb-0">
+                <li class="breadcrumb-item"><a asp-action="Tickets">Tickets</a></li>
+                <li class="breadcrumb-item active" aria-current="page">@Model.TicketNumber</li>
+            </ol>
+        </nav>
+        @if (Model.CanDelete)
+        {
+            <form asp-action="DeleteRepairTicket" method="post" onsubmit="return confirm('Delete this ticket? This cannot be undone.');">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="id" value="@Model.Id" />
+                <button type="submit" class="btn btn-outline-danger btn-sm fw-semibold">Delete</button>
+            </form>
+        }
+    </div>
 
     @if (TempData["RepairMessage"] is string okMsg)
     {
@@ -44,223 +56,255 @@
         </div>
     }
 
-    <div class="bk-crm-ticket-head mb-4">
-        <div>
-            <p class="small text-uppercase fw-bold text-muted letter-spacing mb-1">Repair ticket</p>
-            <h1 class="bk-crm-ticket-ref mb-2 font-monospace">@Model.TicketNumber</h1>
-            <p class="small text-muted mb-0 fw-semibold">
-                Opened @Model.CreatedAtUtc.ToLocalTime().ToString("g", money)
-                <span class="mx-2">·</span>
-                <span>@Model.CustomerName</span>
-                <span class="mx-2">·</span>
-                <span>@RepairTicketStatusLabels.Title(Model.Status)</span>
-            </p>
-            <h2 class="h5 fw-bold mt-3 mb-2">@Model.DeviceSummary</h2>
-            @if (!string.IsNullOrWhiteSpace(Model.IssueDescription))
-            {
-                <p class="mb-0 text-muted">@Model.IssueDescription</p>
-            }
+    <header class="bk-repair-head mb-3">
+        <div class="bk-repair-head-main">
+            <h1 class="bk-repair-name mb-0">@Model.CustomerName</h1>
+            <dl class="bk-repair-identity">
+                <div>
+                    <dt>Device</dt>
+                    <dd>@(string.IsNullOrWhiteSpace(Model.DeviceSummary) ? "—" : Model.DeviceSummary)</dd>
+                </div>
+                <div>
+                    <dt>Phone Number</dt>
+                    <dd>@(string.IsNullOrWhiteSpace(Model.Phone) ? "—" : Model.Phone)</dd>
+                </div>
+                <div class="bk-repair-identity-issue">
+                    <dt>Issue</dt>
+                    <dd>@(string.IsNullOrWhiteSpace(Model.IssueDescription) ? "—" : Model.IssueDescription)</dd>
+                </div>
+            </dl>
         </div>
-        <div class="d-flex flex-wrap gap-2 align-self-start">
-            @if (Model.CanDelete)
+        <div class="bk-repair-head-side">
+            <section class="bk-repair-quote" aria-label="Customer quote">
+                <div class="bk-repair-quote-label">Customer quote</div>
+                <div class="bk-repair-quote-value">
+                    @(Model.EstimatedPrice is { } quote ? quote.ToString("C", money) : "—")
+                </div>
+            </section>
+            @if (Model.IsPostedToAccounts)
             {
-                <form asp-action="DeleteRepairTicket" method="post" onsubmit="return confirm('Delete this ticket? This cannot be undone.');">
-                    @Html.AntiForgeryToken()
-                    <input type="hidden" name="id" value="@Model.Id" />
-                    <button type="submit" class="btn btn-outline-danger btn-sm fw-semibold">
-                        <i class="bi bi-trash me-1" aria-hidden="true"></i>Delete
-                    </button>
-                </form>
-            }
-            <a asp-action="New" class="btn btn-primary btn-sm fw-semibold">New check-in</a>
-            <a asp-action="Tickets" class="btn btn-outline-secondary btn-sm fw-semibold">Back to list</a>
-        </div>
-    </div>
-
-    <div class="bk-crm-panel p-4 mb-4">
-        <div class="bk-crm-panel-title">Update status</div>
-        <nav class="bk-subnav bk-repair-status-nav mb-0" aria-label="Ticket status">
-            @foreach (RepairTicketStatus s in Enum.GetValues<RepairTicketStatus>())
-            {
-                var title = RepairTicketStatusLabels.Title(s);
-                var statusClass = StatusNavClass(s);
-                if (s == Model.Status)
-                {
-                    <span class="bk-subnav-link is-active @statusClass" aria-current="true">@title</span>
-                    continue;
-                }
-
-                if (s == RepairTicketStatus.Delivered)
-                {
-                    if (Model.IsPostedToAccounts)
-                    {
-                        continue;
-                    }
-                    <form asp-action="DeliverTicket" method="post" data-repair-deliver>
-                        @Html.AntiForgeryToken()
-                        <input type="hidden" name="id" value="@Model.Id" />
-                        <input type="hidden" name="amountPaidCash" value="" />
-                        <input type="hidden" name="amountPaidWhish" value="" />
-                        <button type="submit" class="bk-subnav-link @statusClass">@title</button>
-                    </form>
-                    continue;
-                }
-
-                <form asp-action="UpdateTicketStatus" method="post">
-                    @Html.AntiForgeryToken()
-                    <input type="hidden" name="id" value="@Model.Id" />
-                    <input type="hidden" name="status" value="@((int)s)" />
-                    <button type="submit" class="bk-subnav-link @statusClass">@title</button>
-                </form>
-            }
-        </nav>
-    </div>
-
-    <div class="row g-4">
-        <div class="col-lg-7">
-            <div class="bk-crm-panel p-4 mb-4">
-                <div class="bk-crm-panel-title">Device &amp; issue</div>
-                <dl class="row small mb-0">
-                    <dt class="col-sm-4 text-muted fw-semibold">Device</dt>
-                    <dd class="col-sm-8 fw-semibold mb-2">@Model.DeviceSummary</dd>
-                    <dt class="col-sm-4 text-muted fw-semibold">IMEI / serial</dt>
-                    <dd class="col-sm-8 mb-2">@(string.IsNullOrWhiteSpace(Model.SerialOrImei) ? "—" : Model.SerialOrImei)</dd>
-                    <dt class="col-sm-4 text-muted fw-semibold">Device barcode</dt>
-                    <dd class="col-sm-8 mb-2 font-monospace">@(string.IsNullOrWhiteSpace(Model.Barcode) ? "—" : Model.Barcode)</dd>
-                    <dt class="col-sm-4 text-muted fw-semibold">Issue</dt>
-                    <dd class="col-sm-8 mb-2">@Model.IssueDescription</dd>
-                    <dt class="col-sm-4 text-muted fw-semibold">Accessories</dt>
-                    <dd class="col-sm-8 mb-0">@(string.IsNullOrWhiteSpace(Model.AccessoriesNotes) ? "—" : Model.AccessoriesNotes)</dd>
-                </dl>
-            </div>
-            @if (!string.IsNullOrWhiteSpace(Model.Barcode))
-            {
-                <div class="bk-crm-panel p-4 mb-4">
-                    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
-                        <div>
-                            <div class="bk-crm-panel-title mb-1">Device barcode label</div>
-                            <p class="small text-muted mb-0 fw-semibold">Reprint the sticker for this phone.</p>
-                        </div>
-                        <button type="button" class="btn btn-primary btn-sm fw-semibold" id="bk-repair-barcode-print">
-                            <i class="bi bi-printer me-1" aria-hidden="true"></i>Print label
-                        </button>
-                    </div>
-                    <div class="bk-repair-barcode-preview">
-                        <svg id="bk-repair-barcode-svg"></svg>
-                        <div class="bk-repair-barcode-meta">
-                            <div class="font-monospace fw-bold">@Model.Barcode</div>
-                            <span class="bk-repair-barcode-line">@Model.DeviceSummary</span>
-                            <span class="bk-repair-barcode-line">@Model.CustomerName</span>
-                        </div>
-                    </div>
+                <div class="bk-repair-status-toggle @StatusNavClass(Model.Status) is-locked" aria-disabled="true">
+                    @RepairTicketStatusLabels.Title(Model.Status)
                 </div>
             }
-            <div class="bk-crm-panel p-4">
-                <div class="bk-crm-panel-title">Customer</div>
-                <dl class="row small mb-0">
-                    <dt class="col-sm-4 text-muted fw-semibold">Name</dt>
-                    <dd class="col-sm-8 fw-semibold mb-2">@Model.CustomerName</dd>
-                    <dt class="col-sm-4 text-muted fw-semibold">Phone</dt>
-                    <dd class="col-sm-8 mb-2">@(string.IsNullOrWhiteSpace(Model.Phone) ? "—" : Model.Phone)</dd>
-                    <dt class="col-sm-4 text-muted fw-semibold">Email</dt>
-                    <dd class="col-sm-8 mb-0">@(string.IsNullOrWhiteSpace(Model.Email) ? "—" : Model.Email)</dd>
-                </dl>
-            </div>
-        </div>
-        <div class="col-lg-5">
-            <div class="bk-crm-panel p-4 mb-4">
-                <div class="bk-crm-panel-title">Pricing &amp; margin</div>
-                @if (Model.MarginAmount is { } margin)
-                {
-                    <div class="d-flex justify-content-between align-items-baseline mb-3 p-3 rounded bg-light">
-                        <span class="small fw-semibold text-muted">Estimated margin</span>
-                        <span class="h5 mb-0 font-monospace fw-bold">@margin.ToString("C", money)</span>
-                    </div>
-                    @if (Model.MarginPercent is { } mp)
-                    {
-                        <p class="small text-muted mb-3">@mp.ToString("N1", CultureInfo.InvariantCulture)% of customer quote</p>
-                    }
-                }
-                @if (Model.IsPostedToAccounts)
-                {
-                    <div class="alert alert-success border-0 py-2 small mb-3" role="status">
-                        Posted to Accounts — Cash @Model.AmountPaidCash.ToString("C", money),
-                        Whish @Model.AmountPaidWhish.ToString("C", money).
-                    </div>
-                }
-                <form asp-action="UpdateTicketEstimate" method="post" class="mb-0" id="bk-repair-pricing-form">
+            else
+            {
+                <form asp-action="UpdateTicketStatus"
+                      method="post"
+                      id="bk-repair-status-form"
+                      class="bk-repair-status-form"
+                      data-update-url="@Url.Action("UpdateTicketStatus")"
+                      data-deliver-url="@Url.Action("DeliverTicket")"
+                      data-delivered-status="@((int)RepairTicketStatus.Delivered)"
+                      data-current-status="@((int)Model.Status)">
                     @Html.AntiForgeryToken()
                     <input type="hidden" name="id" value="@Model.Id" />
-                    <fieldset @(Model.IsPostedToAccounts ? "disabled" : null)>
-                        <label for="repair-estimated-price" class="form-label small fw-semibold text-muted">Customer quote (USD)</label>
-                        <div class="input-group input-group-lg mb-3">
+                    <input type="hidden" name="status" id="bk-repair-status-value" value="@((int)Model.Status)" />
+                    <input type="hidden" name="amountPaidCash" value="" />
+                    <input type="hidden" name="amountPaidWhish" value="" />
+                    <div class="bk-repair-status-picker" data-repair-status-picker>
+                        <button type="button"
+                                class="bk-repair-status-toggle @StatusNavClass(Model.Status)"
+                                id="bk-repair-status-toggle"
+                                aria-haspopup="listbox"
+                                aria-expanded="false"
+                                aria-controls="bk-repair-status-menu"
+                                aria-label="Ticket status">
+                            <span id="bk-repair-status-label">@RepairTicketStatusLabels.Title(Model.Status)</span>
+                            <i class="bi bi-chevron-down" aria-hidden="true"></i>
+                        </button>
+                        <div class="bk-repair-status-menu" id="bk-repair-status-menu" role="listbox" hidden>
+                            @foreach (RepairTicketStatus s in Enum.GetValues<RepairTicketStatus>())
+                            {
+                                var title = RepairTicketStatusLabels.Title(s);
+                                var statusClass = StatusNavClass(s);
+                                <button type="button"
+                                        class="bk-repair-status-option @statusClass @(s == Model.Status ? "is-active" : null)"
+                                        role="option"
+                                        data-value="@((int)s)"
+                                        data-status-class="@statusClass"
+                                        aria-selected="@(s == Model.Status ? "true" : "false")">
+                                    @title
+                                </button>
+                            }
+                        </div>
+                        <select id="bk-repair-status-select" class="visually-hidden" tabindex="-1" aria-hidden="true">
+                            @foreach (RepairTicketStatus s in Enum.GetValues<RepairTicketStatus>())
+                            {
+                                if (s == Model.Status)
+                                {
+                                    <option value="@((int)s)" selected>@RepairTicketStatusLabels.Title(s)</option>
+                                }
+                                else
+                                {
+                                    <option value="@((int)s)">@RepairTicketStatusLabels.Title(s)</option>
+                                }
+                            }
+                        </select>
+                    </div>
+                </form>
+            }
+        </div>
+    </header>
+
+    @if (Model.AmountPaidCash + Model.AmountPaidWhish > 0m)
+    {
+        <section class="bk-repair-secondary mb-4" aria-label="Paid">
+            <div>
+                <span>Paid</span>
+                <strong>@((Model.AmountPaidCash + Model.AmountPaidWhish).ToString("C", money))</strong>
+            </div>
+        </section>
+    }
+
+    @if (Model.IsPostedToAccounts)
+    {
+        <p class="bk-repair-posted mb-3">
+            Posted to Accounts — Cash @Model.AmountPaidCash.ToString("C", money),
+            Whish @Model.AmountPaidWhish.ToString("C", money).
+        </p>
+    }
+    <form asp-action="UpdateTicketEstimate" method="post" id="bk-repair-pricing-form" class="bk-repair-pricing-form">
+        @Html.AntiForgeryToken()
+        <input type="hidden" name="id" value="@Model.Id" />
+        <fieldset @(Model.IsPostedToAccounts ? "disabled" : null)>
+            <section class="bk-repair-pricing mb-4" aria-label="Pricing">
+                <h2 class="bk-repair-section-title">Pricing</h2>
+                <div class="bk-repair-pricing-row">
+                    <div class="bk-repair-pricing-field">
+                        <label for="repair-estimated-price" class="form-label small fw-bold">Customer quote</label>
+                        <div class="input-group">
                             <span class="input-group-text">$</span>
                             <input type="text"
                                    class="form-control font-monospace"
                                    id="repair-estimated-price"
                                    name="estimatedPrice"
                                    inputmode="decimal"
-                                   placeholder="e.g. 149.99"
+                                   placeholder="0.00"
                                    value="@(Model.EstimatedPrice?.ToString("0.00", CultureInfo.InvariantCulture) ?? "")"
                                    autocomplete="off" />
                         </div>
-                        <label for="repair-parts-cost" class="form-label small fw-semibold text-muted">Parts cost (USD)</label>
-                        <div class="input-group input-group-lg mb-3">
+                    </div>
+                    <div class="bk-repair-pricing-field">
+                        <label for="repair-parts-cost" class="form-label small fw-bold">Parts cost</label>
+                        <div class="input-group">
                             <span class="input-group-text">$</span>
                             <input type="text"
                                    class="form-control font-monospace"
                                    id="repair-parts-cost"
                                    name="partsCost"
                                    inputmode="decimal"
-                                   placeholder="e.g. 45.00"
+                                   placeholder="0.00"
                                    value="@(Model.PartsCost?.ToString("0.00", CultureInfo.InvariantCulture) ?? "")"
                                    autocomplete="off" />
                         </div>
-                        <div class="border-top pt-3 mb-3">
-                            <p class="small fw-semibold text-muted mb-2">Payment at delivery (like POS)</p>
-                            <p class="small text-muted mb-3">Cash + Whish must equal the customer quote before marking Delivered.</p>
-                            <div class="row g-2">
-                                <div class="col-6">
-                                    <label for="repair-paid-cash" class="form-label small fw-semibold text-muted">Cash</label>
-                                    <div class="input-group">
-                                        <span class="input-group-text">$</span>
-                                        <input type="text"
-                                               class="form-control font-monospace"
-                                               id="repair-paid-cash"
-                                               name="amountPaidCash"
-                                               inputmode="decimal"
-                                               placeholder="0.00"
-                                               value="@(Model.AmountPaidCash > 0m ? Model.AmountPaidCash.ToString("0.00", CultureInfo.InvariantCulture) : "")"
-                                               autocomplete="off" />
-                                    </div>
-                                </div>
-                                <div class="col-6">
-                                    <label for="repair-paid-whish" class="form-label small fw-semibold text-muted">Whish</label>
-                                    <div class="input-group">
-                                        <span class="input-group-text">$</span>
-                                        <input type="text"
-                                               class="form-control font-monospace"
-                                               id="repair-paid-whish"
-                                               name="amountPaidWhish"
-                                               inputmode="decimal"
-                                               placeholder="0.00"
-                                               value="@(Model.AmountPaidWhish > 0m ? Model.AmountPaidWhish.ToString("0.00", CultureInfo.InvariantCulture) : "")"
-                                               autocomplete="off" />
-                                    </div>
-                                </div>
-                            </div>
-                            <div class="d-flex flex-wrap gap-2 mt-2">
-                                <button type="button" class="btn btn-outline-secondary btn-sm" id="bk-repair-pay-all-cash">All cash</button>
-                                <button type="button" class="btn btn-outline-secondary btn-sm" id="bk-repair-pay-all-whish">All Whish</button>
-                            </div>
+                    </div>
+                    <div class="bk-repair-pricing-action">
+                        <button type="submit" class="btn btn-primary fw-semibold">Save pricing</button>
+                    </div>
+                </div>
+            </section>
+
+            <section class="bk-repair-payment mb-4" aria-label="Payment">
+                <h2 class="bk-repair-section-title">Payment</h2>
+                <div class="bk-repair-pricing-row">
+                    <div class="bk-repair-pricing-field">
+                        <label for="repair-paid-cash" class="form-label small fw-bold">Cash</label>
+                        <div class="input-group">
+                            <span class="input-group-text">$</span>
+                            <input type="text"
+                                   class="form-control font-monospace"
+                                   id="repair-paid-cash"
+                                   name="amountPaidCash"
+                                   inputmode="decimal"
+                                   placeholder="0.00"
+                                   value="@(Model.AmountPaidCash > 0m ? Model.AmountPaidCash.ToString("0.00", CultureInfo.InvariantCulture) : "")"
+                                   autocomplete="off" />
                         </div>
-                        <p class="small text-muted mb-3">Save pricing any time. Delivered posts Cash/Whish into Accounts.</p>
-                        <button type="submit" class="btn btn-primary btn-sm fw-semibold">Save pricing</button>
-                    </fieldset>
-                </form>
-            </div>
+                    </div>
+                    <div class="bk-repair-pricing-field">
+                        <label for="repair-paid-whish" class="form-label small fw-bold">Whish</label>
+                        <div class="input-group">
+                            <span class="input-group-text">$</span>
+                            <input type="text"
+                                   class="form-control font-monospace"
+                                   id="repair-paid-whish"
+                                   name="amountPaidWhish"
+                                   inputmode="decimal"
+                                   placeholder="0.00"
+                                   value="@(Model.AmountPaidWhish > 0m ? Model.AmountPaidWhish.ToString("0.00", CultureInfo.InvariantCulture) : "")"
+                                   autocomplete="off" />
+                        </div>
+                    </div>
+                    <div class="bk-repair-pricing-action">
+                        <button type="submit" class="btn btn-primary fw-semibold">Save payment</button>
+                    </div>
+                </div>
+                <div class="bk-repair-pay-shortcuts">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" id="bk-repair-pay-all-cash">All cash</button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" id="bk-repair-pay-all-whish">All Whish</button>
+                    <span>Cash + Whish must equal the quote before Delivered.</span>
+                </div>
+            </section>
+        </fieldset>
+    </form>
+
+    <section class="bk-repair-info mb-4" aria-label="Device and customer">
+        <div>
+            <h2 class="bk-repair-section-title">Device</h2>
+            <dl class="bk-repair-facts">
+                <div>
+                    <dt>IMEI / serial</dt>
+                    <dd>@(string.IsNullOrWhiteSpace(Model.SerialOrImei) ? "—" : Model.SerialOrImei)</dd>
+                </div>
+                <div>
+                    <dt>Barcode</dt>
+                    <dd class="font-monospace">@(string.IsNullOrWhiteSpace(Model.Barcode) ? "—" : Model.Barcode)</dd>
+                </div>
+                <div>
+                    <dt>Accessories</dt>
+                    <dd>@(string.IsNullOrWhiteSpace(Model.AccessoriesNotes) ? "—" : Model.AccessoriesNotes)</dd>
+                </div>
+            </dl>
         </div>
-    </div>
+        <div>
+            <h2 class="bk-repair-section-title">Customer</h2>
+            <dl class="bk-repair-facts">
+                <div>
+                    <dt>Name</dt>
+                    <dd>@Model.CustomerName</dd>
+                </div>
+                <div>
+                    <dt>Phone</dt>
+                    <dd>@(string.IsNullOrWhiteSpace(Model.Phone) ? "—" : Model.Phone)</dd>
+                </div>
+                <div>
+                    <dt>Email</dt>
+                    <dd>@(string.IsNullOrWhiteSpace(Model.Email) ? "—" : Model.Email)</dd>
+                </div>
+            </dl>
+        </div>
+    </section>
+
+    @if (!string.IsNullOrWhiteSpace(Model.Barcode))
+    {
+        <section class="bk-repair-barcode-box" aria-label="Device barcode label">
+            <div class="bk-repair-barcode-head">
+                <h2 class="bk-repair-section-title mb-0">Barcode label</h2>
+                <button type="button" class="btn btn-outline-primary btn-sm fw-semibold" id="bk-repair-barcode-print">
+                    <i class="bi bi-printer me-1" aria-hidden="true"></i>Print label
+                </button>
+            </div>
+            <div class="bk-repair-barcode-preview">
+                <svg id="bk-repair-barcode-svg"></svg>
+                <div class="bk-repair-barcode-meta">
+                    <div class="font-monospace fw-bold">@Model.Barcode</div>
+                    <span class="bk-repair-barcode-line">@Model.DeviceSummary</span>
+                    <span class="bk-repair-barcode-line">@Model.CustomerName</span>
+                </div>
+            </div>
+        </section>
+    }
 </div>
 
 @section Scripts {
@@ -290,14 +334,70 @@
           });
         }
 
-        document.querySelectorAll('form[data-repair-deliver]').forEach(function (form) {
-          form.addEventListener('submit', function () {
-            var cashInput = form.querySelector('input[name="amountPaidCash"]');
-            var whishInput = form.querySelector('input[name="amountPaidWhish"]');
-            if (cashInput) cashInput.value = cashEl ? cashEl.value : '';
-            if (whishInput) whishInput.value = whishEl ? whishEl.value : '';
+        var statusForm = document.getElementById('bk-repair-status-form');
+        var statusSelect = document.getElementById('bk-repair-status-select');
+        var statusValue = document.getElementById('bk-repair-status-value');
+        var statusPicker = document.querySelector('[data-repair-status-picker]');
+        var statusToggle = document.getElementById('bk-repair-status-toggle');
+        var statusLabel = document.getElementById('bk-repair-status-label');
+        var statusMenu = document.getElementById('bk-repair-status-menu');
+
+        function setStatusMenuOpen(open) {
+          if (!statusToggle || !statusMenu) return;
+          statusMenu.hidden = !open;
+          statusToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        }
+
+        if (statusPicker && statusToggle && statusMenu && statusSelect && statusLabel) {
+          statusToggle.addEventListener('click', function () {
+            setStatusMenuOpen(statusMenu.hidden);
           });
-        });
+
+          statusMenu.querySelectorAll('.bk-repair-status-option').forEach(function (option) {
+            option.addEventListener('click', function () {
+              var value = option.getAttribute('data-value') || '';
+              var statusClass = option.getAttribute('data-status-class') || '';
+              statusSelect.value = value;
+              statusLabel.textContent = option.textContent.trim();
+              statusToggle.className = 'bk-repair-status-toggle ' + statusClass;
+              statusMenu.querySelectorAll('.bk-repair-status-option').forEach(function (item) {
+                var active = item === option;
+                item.classList.toggle('is-active', active);
+                item.setAttribute('aria-selected', active ? 'true' : 'false');
+              });
+              setStatusMenuOpen(false);
+              if (statusForm && value !== statusForm.getAttribute('data-current-status')) {
+                statusForm.requestSubmit();
+              } else {
+                statusToggle.focus();
+              }
+            });
+          });
+
+          document.addEventListener('click', function (event) {
+            if (!statusPicker.contains(event.target)) setStatusMenuOpen(false);
+          });
+
+          document.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape') setStatusMenuOpen(false);
+          });
+        }
+
+        if (statusForm && statusSelect && statusValue) {
+          statusForm.addEventListener('submit', function () {
+            var selected = statusSelect.value;
+            statusValue.value = selected;
+            var cashInput = statusForm.querySelector('input[name="amountPaidCash"]');
+            var whishInput = statusForm.querySelector('input[name="amountPaidWhish"]');
+            if (selected === statusForm.getAttribute('data-delivered-status')) {
+              statusForm.action = statusForm.getAttribute('data-deliver-url');
+              if (cashInput) cashInput.value = cashEl ? cashEl.value : '';
+              if (whishInput) whishInput.value = whishEl ? whishEl.value : '';
+            } else {
+              statusForm.action = statusForm.getAttribute('data-update-url');
+            }
+          });
+        }
       });
     </script>
     @if (!string.IsNullOrWhiteSpace(Model.Barcode))

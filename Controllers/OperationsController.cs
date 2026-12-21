@@ -16,12 +16,12 @@ public sealed class OperationsController : Controller
     private const int LowStockThreshold = 5;
 
     private readonly ApplicationDbContext _db;
-    private readonly KatshSaleHistoryStore _katshSales;
+    private readonly WhishSaleHistoryStore _whishSales;
 
-    public OperationsController(ApplicationDbContext db, KatshSaleHistoryStore katshSales)
+    public OperationsController(ApplicationDbContext db, WhishSaleHistoryStore whishSales)
     {
         _db = db;
-        _katshSales = katshSales;
+        _whishSales = whishSales;
     }
 
     private static (DateTimeOffset MonthStart, DateOnly Today, string PeriodLabel) CurrentMonthPeriod()
@@ -470,7 +470,7 @@ public sealed class OperationsController : Controller
     {
         ViewData["Title"] = "Sales";
         ViewData["Module"] = "Admin";
-        ViewData["ModuleSubtitle"] = "Category, brand, channel, and top SKU breakdown — POS plus Katsh.";
+        ViewData["ModuleSubtitle"] = "Category, brand, channel, and top SKU breakdown — POS plus Whish.";
 
         var (monthStart, _, periodLabel) = CurrentMonthPeriod();
         var hasSales = await _db.PosSales.AsNoTracking().AnyAsync(s => s.CompletedAtUtc >= monthStart, cancellationToken);
@@ -550,26 +550,26 @@ public sealed class OperationsController : Controller
         var monthSaleStart = new DateOnly(today.Year, today.Month, 1);
         var settings = await _db.TenantSettings.AsNoTracking().FirstOrDefaultAsync(cancellationToken);
         var lbpPerUsd = settings?.LbpPerUsd ?? 89_500m;
-        var katshMonth = (await _katshSales.GetByMonthAsync(today.Year, today.Month, cancellationToken))
+        var whishMonth = (await _whishSales.GetByMonthAsync(today.Year, today.Month, cancellationToken))
             .Where(s => s.IsMerchandiseSale && s.SaleDate >= monthSaleStart)
             .ToList();
-        var katshRevenue = katshMonth.Sum(s => KatshSaleHistoryStore.ToUsd(s.Amount, s.Currency, lbpPerUsd));
-        var katshCost = katshMonth.Sum(s => KatshSaleHistoryStore.ToUsd(s.Cost, s.Currency, lbpPerUsd));
-        var katshCount = katshMonth.Count;
+        var whishRevenue = whishMonth.Sum(s => WhishSaleHistoryStore.ToUsd(s.Amount, s.Currency, lbpPerUsd));
+        var whishCost = whishMonth.Sum(s => WhishSaleHistoryStore.ToUsd(s.Cost, s.Currency, lbpPerUsd));
+        var whishCount = whishMonth.Count;
 
         var channels = new List<InsightsChannelRowViewModel>
         {
             new() { Channel = "POS", Revenue = posRevenue, TransactionCount = posCount, IsLive = true },
             new() { Channel = "Repairs", Revenue = repairRevenue, Cost = repairPartsCost, TransactionCount = repairCount, IsLive = true },
-            new() { Channel = "Katsh", Revenue = katshRevenue, Cost = katshCost, TransactionCount = katshCount, IsLive = true },
+            new() { Channel = "Whish", Revenue = whishRevenue, Cost = whishCost, TransactionCount = whishCount, IsLive = true },
             new() { Channel = "Online store", Revenue = 0m, TransactionCount = 0, IsLive = false },
             new() { Channel = "Instagram orders", Revenue = 0m, TransactionCount = 0, IsLive = false },
             new() { Channel = "WhatsApp orders", Revenue = 0m, TransactionCount = 0, IsLive = false },
             new() { Channel = "Marketplace", Revenue = 0m, TransactionCount = 0, IsLive = false }
         };
 
-        var totalRevenue = lineRows.Sum(x => x.LineTotal) + katshRevenue;
-        var totalCost = lineRows.Sum(x => x.LineCostTotal) + katshCost;
+        var totalRevenue = lineRows.Sum(x => x.LineTotal) + whishRevenue;
+        var totalCost = lineRows.Sum(x => x.LineCostTotal) + whishCost;
 
         return new InsightsRevenueMarginViewModel
         {

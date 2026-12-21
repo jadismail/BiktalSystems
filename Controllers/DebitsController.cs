@@ -4,6 +4,7 @@ using Biktal.Infrastructure.Finance;
 using Biktal.Infrastructure.Persistence;
 using Biktal.WebMVC.Models;
 using Biktal.WebMVC.Security;
+using Biktal.WebMVC.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -15,11 +16,16 @@ public sealed class DebitsController : Controller
 {
     private readonly ApplicationDbContext _db;
     private readonly InstallmentPlanService _installments;
+    private readonly CashboxSessionService _cashbox;
 
-    public DebitsController(ApplicationDbContext db, InstallmentPlanService installments)
+    public DebitsController(
+        ApplicationDbContext db,
+        InstallmentPlanService installments,
+        CashboxSessionService cashbox)
     {
         _db = db;
         _installments = installments;
+        _cashbox = cashbox;
     }
 
     [HttpGet]
@@ -137,6 +143,7 @@ public sealed class DebitsController : Controller
     public async Task<IActionResult> Detail(Guid id, CancellationToken cancellationToken)
     {
         var plan = await _db.CustomerInstallmentPlans.AsNoTracking()
+            .AsSplitQuery()
             .Include(p => p.CrmCustomer)
             .Include(p => p.Schedule)
             .Include(p => p.Payments)
@@ -149,9 +156,40 @@ public sealed class DebitsController : Controller
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         InstallmentPlanService.RefreshScheduleStatuses(plan, today);
 
+        var parsedNotes = DebitStatement.ParseNotes(plan.Notes, plan.Description);
+        var saleNumbers = parsedNotes.PosSaleNumbers.ToList();
+        var posSales = await _db.PosSales.AsNoTracking()
+            .Include(s => s.Payments)
+            .Where(s =>
+                saleNumbers.Contains(s.SaleNumber)
+                || (plan.PosSaleId != null && s.Id == plan.PosSaleId))
+            .ToListAsync(cancellationToken);
+
+        var statement = DebitStatement.Build(
+            plan.CreatedAtUtc,
+            plan.Description,
+            plan.Notes,
+            plan.TotalAmount,
+            plan.PosSaleId,
+            plan.Schedule
+                .Select(s => new DebitScheduleRef(s.Sequence, s.DueDate, s.AmountDue))
+                .ToList(),
+            plan.Payments
+                .Select(p => new DebitPaymentRef(p.ReceivedAtUtc, p.Amount, p.Method, p.Notes))
+                .ToList(),
+            posSales
+                .Select(s => new DebitPosSaleRef(
+                    s.Id,
+                    s.SaleNumber,
+                    s.CompletedAtUtc,
+                    s.Payments
+                        .Where(p => string.Equals(p.Method, "Debit", StringComparison.OrdinalIgnoreCase))
+                        .Sum(p => p.Amount)))
+                .ToList());
+
         ViewData["Title"] = plan.PlanNumber;
         ViewData["Module"] = "CRM";
-        ViewData["ModuleSubtitle"] = plan.Description;
+        ViewData["ModuleSubtitle"] = plan.CrmCustomer.FullName;
 
         return View(new InstallmentPlanDetailViewModel
         {
@@ -168,7 +206,13 @@ public sealed class DebitsController : Controller
             BalanceDue = InstallmentPlanService.RoundMoney(plan.TotalAmount - plan.AmountPaid),
             Status = plan.Status,
             StartDate = plan.StartDate,
+            OpenedAtUtc = plan.CreatedAtUtc,
             Notes = plan.Notes,
+            UserNotes = statement.UserNotes,
+            DiscountAmount = statement.DiscountAmount,
+            OpenedAmount = statement.OpenedAmount,
+            LaterChargesAmount = statement.LaterChargesAmount,
+            LaterChargeCount = statement.LaterChargeCount,
             OpeningJournalReference = plan.OpeningJournalEntry?.Reference,
             Payments = plan.Payments
                 .OrderByDescending(p => p.ReceivedAtUtc)
@@ -180,6 +224,7 @@ public sealed class DebitsController : Controller
                     Notes = p.Notes
                 })
                 .ToList(),
+            History = statement.History,
             PaymentForm = new RecordInstallmentPaymentFormModel { PlanId = plan.Id }
         });
     }
@@ -196,10 +241,16 @@ public sealed class DebitsController : Controller
             return RedirectToAction(nameof(Detail), new { id = model.PlanId });
         }
 
+        if (AffectsDrawer(model.Method) && await _cashbox.GetOpenSessionAsync(cancellationToken) is null)
+        {
+            TempData["CrmError"] = "Open today’s Accounts session before recording a cash or Whish debit payment.";
+            return RedirectToAction(nameof(Detail), new { id = model.PlanId });
+        }
+
         var result = await _installments.RecordPaymentAsync(new RecordInstallmentPaymentCommand
         {
             PlanId = model.PlanId,
-            Amount = model.Amount,
+            Amount = model.Amount!.Value,
             Method = model.Method,
             Notes = model.Notes
         }, cancellationToken);
@@ -210,7 +261,7 @@ public sealed class DebitsController : Controller
             return RedirectToAction(nameof(Detail), new { id = model.PlanId });
         }
 
-        TempData["CrmMessage"] = $"Payment of {model.Amount:C} recorded on debit {result.PlanNumber}.";
+        TempData["CrmMessage"] = $"Payment of {model.Amount.Value:C} recorded on debit {result.PlanNumber}.";
         return RedirectToAction(nameof(Detail), new { id = model.PlanId });
     }
 
@@ -323,6 +374,10 @@ public sealed class DebitsController : Controller
             return text;
         return text[..509] + "...";
     }
+
+    private static bool AffectsDrawer(string? method) =>
+        string.Equals(method, "Cash", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(method, "Whish", StringComparison.OrdinalIgnoreCase);
 
     private static string? BuildDebitNotes(string? notes, decimal discount)
     {

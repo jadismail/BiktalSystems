@@ -24,6 +24,12 @@ public sealed class ModuleNavViewModel
     public string NavTitle { get; init; } = string.Empty;
 
     public IReadOnlyList<ModuleNavLink> SubLinks { get; init; } = [];
+
+    public string? EndActionLabel { get; init; }
+
+    public string? EndAction { get; init; }
+
+    public string? EndController { get; init; }
 }
 
 public sealed class ModuleNavViewComponent : ViewComponent
@@ -93,7 +99,7 @@ public sealed class ModuleNavViewComponent : ViewComponent
                 new("Monthly", "Monthly"),
                 new("Yearly", "Yearly")
             ],
-            ["Katsh"] =
+            ["Whish"] =
             [
                 new("Balance", "Balance"),
                 new("Prepaid Vouchers", "Index"),
@@ -178,6 +184,7 @@ public sealed class ModuleNavViewComponent : ViewComponent
                 sub = PurchaseSubLinks;
         }
 
+        var viewData = ViewContext.ViewData;
         var vm = new ModuleNavViewModel
         {
             Controller = controller,
@@ -186,7 +193,10 @@ public sealed class ModuleNavViewComponent : ViewComponent
             ShowInventoryExcel = isInventory,
             UseModuleBar = isInventory || isCrm || isRepairs,
             NavTitle = isInventory ? "Inventory" : isCrm ? "CRM" : isRepairs ? "Repairs" : string.Empty,
-            SubLinks = sub
+            SubLinks = sub,
+            EndActionLabel = viewData["ModuleNavEndLabel"] as string,
+            EndAction = viewData["ModuleNavEndAction"] as string,
+            EndController = viewData["ModuleNavEndController"] as string
         };
 
         return View(vm);

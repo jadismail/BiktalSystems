@@ -55,13 +55,13 @@ builder.Services.AddScoped<DatabaseBackupService>();
 builder.Services.AddHostedService<WeeklyBackupHostedService>();
 builder.Services.AddScoped<CancelledRepairCleanupService>();
 builder.Services.AddHostedService<CancelledRepairCleanupHostedService>();
-builder.Services.AddSingleton<Biktal.WebMVC.Services.KatshVoucherPriceStore>();
-builder.Services.AddSingleton<Biktal.WebMVC.Services.KatshAirtimePriceStore>();
-builder.Services.AddSingleton<Biktal.WebMVC.Services.KatshMobileCreditsPriceStore>();
-builder.Services.AddSingleton<Biktal.WebMVC.Services.KatshMobileCreditsBalanceStore>();
-builder.Services.AddSingleton<Biktal.WebMVC.Services.KatshValidityDaysPriceStore>();
-builder.Services.AddSingleton<Biktal.WebMVC.Services.KatshBalanceSessionStore>();
-builder.Services.AddSingleton<Biktal.WebMVC.Services.KatshSaleHistoryStore>();
+builder.Services.AddSingleton<Biktal.WebMVC.Services.WhishVoucherPriceStore>();
+builder.Services.AddSingleton<Biktal.WebMVC.Services.WhishAirtimePriceStore>();
+builder.Services.AddSingleton<Biktal.WebMVC.Services.WhishMobileCreditsPriceStore>();
+builder.Services.AddSingleton<Biktal.WebMVC.Services.WhishMobileCreditsBalanceStore>();
+builder.Services.AddSingleton<Biktal.WebMVC.Services.WhishValidityDaysPriceStore>();
+builder.Services.AddSingleton<Biktal.WebMVC.Services.WhishBalanceSessionStore>();
+builder.Services.AddSingleton<Biktal.WebMVC.Services.WhishSaleHistoryStore>();
 builder.Services.AddSingleton<Biktal.WebMVC.Services.UsedDeviceStore>();
 builder.Services.AddSingleton<Biktal.WebMVC.Services.SupplierNoteStore>();
 builder.Services.AddScoped<Biktal.WebMVC.Services.UsedDeviceCatalogSyncService>();
@@ -110,6 +110,16 @@ app.MapMethods("/Installments/{**path}", ["GET", "HEAD"], (string path, HttpCont
 {
     var query = context.Request.QueryString.HasValue ? context.Request.QueryString.Value : "";
     return Results.Redirect("/Debits/" + path + query);
+});
+app.MapMethods("/Katsh", ["GET", "HEAD"], (HttpContext context) =>
+{
+    var query = context.Request.QueryString.HasValue ? context.Request.QueryString.Value : "";
+    return Results.Redirect("/Whish" + query);
+});
+app.MapMethods("/Katsh/{**path}", ["GET", "HEAD"], (string path, HttpContext context) =>
+{
+    var query = context.Request.QueryString.HasValue ? context.Request.QueryString.Value : "";
+    return Results.Redirect("/Whish/" + path + query);
 });
 
 app.MapControllerRoute(

@@ -121,6 +121,14 @@
   let sessions = [];
   let activeSessionId = null;
   let sessionCounter = 0;
+  const cashierFromLayout = (document.querySelector(".bk-profile-email-foot")?.textContent || "").trim();
+  const cashierKey = (
+    (root.dataset.cashier || "").trim() ||
+    (cashierFromLayout && cashierFromLayout !== "—" ? cashierFromLayout : "") ||
+    "anon"
+  ).toLowerCase();
+  const sessionsStorageKey = "bk-pos-sessions:v1:" + cashierKey;
+  const serverCustomerIds = new Set(customers.map((c) => String(c.id)));
 
   function getActiveSession() {
     return sessions.find((s) => s.id === activeSessionId) || null;
@@ -240,6 +248,7 @@
           </div>`;
       })
       .join("");
+    persistSessions();
   }
 
   function switchSession(id) {
@@ -334,6 +343,13 @@
   }
 
   function initSessions() {
+    if (restoreSessions()) {
+      const active = getActiveSession() || sessions[0];
+      activeSessionId = active.id;
+      loadSessionState(active);
+      renderSessionTabs();
+      return;
+    }
     sessionCounter = 0;
     const initial = createEmptySession();
     sessions = [initial];
@@ -546,6 +562,7 @@
     const completeOk = cart.size > 0 && paymentOk;
     els.complete.disabled = !completeOk;
     els.print.disabled = cart.size === 0 && !lastReceiptSnapshot;
+    persistSessions();
   }
 
   function applyStockFromSale(snapshot) {
@@ -781,6 +798,76 @@
     }
     renderSummary();
     renderSessionTabs();
+  }
+
+  function persistSessions() {
+    try {
+      flushSessionState(getActiveSession());
+      const payload = {
+        version: 1,
+        activeSessionId,
+        sessionCounter,
+        sessions,
+        extraCustomers: customers.filter((c) => !serverCustomerIds.has(String(c.id))),
+        savedAt: Date.now(),
+      };
+      localStorage.setItem(sessionsStorageKey, JSON.stringify(payload));
+    } catch {
+      /* Ignore quota / private-mode failures; the register still works in memory. */
+    }
+  }
+
+  function restoreSessions() {
+    try {
+      const raw = localStorage.getItem(sessionsStorageKey);
+      if (!raw) return false;
+      const data = JSON.parse(raw);
+      if (!data || data.version !== 1 || !Array.isArray(data.sessions) || data.sessions.length === 0) {
+        return false;
+      }
+
+      const restored = [];
+      for (const s of data.sessions) {
+        if (!s || typeof s.id !== "string" || !s.id) continue;
+        restored.push({
+          id: s.id,
+          label: typeof s.label === "string" && s.label ? s.label : "Session",
+          selectedCustomer: s.selectedCustomer || null,
+          cartEntries: Array.isArray(s.cartEntries) ? s.cartEntries : [],
+          paymentSplits: s.paymentSplits || { Cash: 0, Whish: 0, Debit: 0 },
+          cashTendered: Number(s.cashTendered || 0) || 0,
+          discountAmount: Number(s.discountAmount || 0) || 0,
+          issueInvoice: !!s.issueInvoice,
+          lastReceiptSnapshot: s.lastReceiptSnapshot || null,
+          ui: s.ui && typeof s.ui === "object" ? s.ui : {},
+        });
+      }
+      if (!restored.length) return false;
+
+      sessions = restored;
+      sessionCounter = Number(data.sessionCounter) || restored.length;
+      if (sessionCounter < restored.length) sessionCounter = restored.length;
+      activeSessionId = restored.some((s) => s.id === data.activeSessionId)
+        ? data.activeSessionId
+        : restored[0].id;
+
+      if (Array.isArray(data.extraCustomers)) {
+        for (const c of data.extraCustomers) {
+          if (!c || !c.id || !c.name) continue;
+          const id = String(c.id);
+          if (customers.some((x) => String(x.id) === id)) continue;
+          customers.push({
+            id,
+            name: String(c.name),
+            email: c.email ? String(c.email) : "",
+            phone: c.phone ? String(c.phone) : "",
+          });
+        }
+      }
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   function clearCart() {
@@ -1484,6 +1571,11 @@
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
     e.preventDefault();
     els.productSearch.focus();
+  });
+
+  window.addEventListener("pagehide", persistSessions);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") persistSessions();
   });
 
   initSessions();

@@ -24,7 +24,8 @@
      data-currency="@Model.CurrencyCode"
      data-complete-url="@Url.Action("CompleteSale", "Pos")"
      data-antiforgery="@antiforgery.RequestToken"
-     data-lbp-per-usd="@Model.LbpPerUsd.ToString(CultureInfo.InvariantCulture)">
+     data-lbp-per-usd="@Model.LbpPerUsd.ToString(CultureInfo.InvariantCulture)"
+     data-cashier="@User.Identity?.Name">
     <header class="bk-pos-v2-header">
         <div class="bk-pos-v2-header-inner">
             <div class="bk-pos-v2-header-left">

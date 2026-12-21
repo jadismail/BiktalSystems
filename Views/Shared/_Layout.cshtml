@@ -49,8 +49,8 @@
                                     </a>
                                 </li>
                                 <li class="nav-item">
-                                    <a class="nav-link bk-nav-link @(ctrl == "Katsh" ? "bk-nav-active" : null)" asp-controller="Katsh" asp-action="Index">
-                                        <img class="bk-nav-icon bk-nav-logo" src="~/img/katsh-logo.png" alt="" width="20" height="20" aria-hidden="true" /><span>Katsh</span>
+                                    <a class="nav-link bk-nav-link @(ctrl == "Whish" ? "bk-nav-active" : null)" asp-controller="Whish" asp-action="Index">
+                                        <img class="bk-nav-icon bk-nav-logo" src="~/img/whish-logo.png" alt="" width="20" height="20" aria-hidden="true" /><span>Whish</span>
                                     </a>
                                 </li>
                             }
@@ -163,9 +163,9 @@
 
     <main class="bk-main">
         @RenderBody()
-        @if (string.Equals(ctrl, "Katsh", StringComparison.OrdinalIgnoreCase) && isAuthenticated)
+        @if (string.Equals(ctrl, "Whish", StringComparison.OrdinalIgnoreCase) && isAuthenticated)
         {
-            @await Component.InvokeAsync("KatshDayGate")
+            @await Component.InvokeAsync("WhishDayGate")
         }
     </main>
 
@@ -173,7 +173,7 @@
     {
         <footer class="bk-footer py-4 mt-auto">
             <div class="container small d-flex flex-wrap justify-content-between align-items-center gap-2">
-                <span class="text-muted fw-semibold">© @DateTime.UtcNow.Year Khulasa Systems · Khulasa Retail</span>
+                <span class="text-muted fw-semibold">© @DateTime.UtcNow.Year Biktal Systems</span>
                 <div class="d-flex flex-wrap gap-3">
                     @if (canManagement)
                     {

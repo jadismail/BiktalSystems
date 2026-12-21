@@ -14,12 +14,12 @@ namespace Biktal.WebMVC.Controllers;
 public sealed class InsightsController : Controller
 {
     private readonly ApplicationDbContext _db;
-    private readonly KatshSaleHistoryStore _katshSales;
+    private readonly WhishSaleHistoryStore _whishSales;
 
-    public InsightsController(ApplicationDbContext db, KatshSaleHistoryStore katshSales)
+    public InsightsController(ApplicationDbContext db, WhishSaleHistoryStore whishSales)
     {
         _db = db;
-        _katshSales = katshSales;
+        _whishSales = whishSales;
     }
 
     private static (DateTimeOffset MonthStart, DateOnly Today, string PeriodLabel) CurrentMonthPeriod()
@@ -289,7 +289,7 @@ public sealed class InsightsController : Controller
         return settings?.LbpPerUsd ?? 89_500m;
     }
 
-    private sealed record KatshUsdSale(
+    private sealed record WhishUsdSale(
         DateTime SoldAtUtc,
         DateOnly SaleDate,
         string Provider,
@@ -299,31 +299,31 @@ public sealed class InsightsController : Controller
         decimal RevenueUsd,
         decimal CostUsd);
 
-    private static List<KatshUsdSale> ToUsdSales(
-        IEnumerable<KatshSaleRecord> sales,
+    private static List<WhishUsdSale> ToUsdSales(
+        IEnumerable<WhishSaleRecord> sales,
         decimal lbpPerUsd) =>
         sales
             .Where(s => s.IsMerchandiseSale)
-            .Select(s => new KatshUsdSale(
+            .Select(s => new WhishUsdSale(
                 s.SoldAtUtc,
                 s.SaleDate,
-                string.IsNullOrWhiteSpace(s.Provider) ? "Katsh" : s.Provider,
+                string.IsNullOrWhiteSpace(s.Provider) ? "Whish" : s.Provider,
                 string.IsNullOrWhiteSpace(s.Label) ? s.Provider : s.Label,
                 s.Currency,
                 string.IsNullOrWhiteSpace(s.PaymentMethod) ? "" : s.PaymentMethod.Trim(),
-                KatshSaleHistoryStore.ToUsd(s.Amount, s.Currency, lbpPerUsd),
-                KatshSaleHistoryStore.ToUsd(s.Cost, s.Currency, lbpPerUsd)))
+                WhishSaleHistoryStore.ToUsd(s.Amount, s.Currency, lbpPerUsd),
+                WhishSaleHistoryStore.ToUsd(s.Cost, s.Currency, lbpPerUsd)))
             .ToList();
 
-    private static (decimal Revenue, decimal Cost, int Count) SumKatsh(IReadOnlyList<KatshUsdSale> sales) =>
+    private static (decimal Revenue, decimal Cost, int Count) SumWhish(IReadOnlyList<WhishUsdSale> sales) =>
         (sales.Sum(s => s.RevenueUsd), sales.Sum(s => s.CostUsd), sales.Count);
 
-    private static List<InsightsBreakdownRowViewModel> MergeKatshIntoBreakdown(
+    private static List<InsightsBreakdownRowViewModel> MergeWhishIntoBreakdown(
         List<InsightsBreakdownRowViewModel> posRows,
-        IReadOnlyList<KatshUsdSale> katsh,
-        Func<KatshUsdSale, string> keySelector)
+        IReadOnlyList<WhishUsdSale> whish,
+        Func<WhishUsdSale, string> keySelector)
     {
-        var katshRows = katsh
+        var whishRows = whish
             .GroupBy(keySelector)
             .Select(g => new InsightsBreakdownRowViewModel
             {
@@ -334,7 +334,7 @@ public sealed class InsightsController : Controller
             });
 
         return posRows
-            .Concat(katshRows)
+            .Concat(whishRows)
             .GroupBy(r => r.Label, StringComparer.OrdinalIgnoreCase)
             .Select(g => new InsightsBreakdownRowViewModel
             {
@@ -363,15 +363,15 @@ public sealed class InsightsController : Controller
 
         var data = await LoadPeriodAsync(dayStart, dayEnd, day, day, cancellationToken);
         var lbpPerUsd = await GetLbpPerUsdAsync(cancellationToken);
-        var katsh = ToUsdSales(await _katshSales.GetByDateAsync(day, cancellationToken), lbpPerUsd);
-        var (katshRevenue, katshCost, katshCount) = SumKatsh(katsh);
+        var whish = ToUsdSales(await _whishSales.GetByDateAsync(day, cancellationToken), lbpPerUsd);
+        var (whishRevenue, whishCost, whishCount) = SumWhish(whish);
 
         var posSalesTotal = NetPosRevenue(data);
         var productCost = NetProductCost(data);
         var repairRevenue = data.Repairs.Sum(x => x.Revenue);
         var repairCost = data.Repairs.Sum(x => x.PartsCost);
-        var totalRevenue = posSalesTotal + repairRevenue + katshRevenue;
-        var grossProfit = posSalesTotal - productCost + (repairRevenue - repairCost) + (katshRevenue - katshCost);
+        var totalRevenue = posSalesTotal + repairRevenue + whishRevenue;
+        var grossProfit = posSalesTotal - productCost + (repairRevenue - repairCost) + (whishRevenue - whishCost);
 
         var hourly = new List<InsightsBarBucketViewModel>(24);
         for (var hour = 0; hour < 24; hour++)
@@ -379,16 +379,16 @@ public sealed class InsightsController : Controller
             var posInHour = data.PosSales.Where(s => s.CompletedAtUtc.ToLocalTime().Hour == hour).ToList();
             var returnsInHour = data.CustomerReturns.Where(r => r.CreatedAtUtc.ToLocalTime().Hour == hour).ToList();
             var repairsInHour = data.Repairs.Where(r => r.ModifiedAtUtc.ToLocalTime().Hour == hour).ToList();
-            var katshInHour = katsh.Where(s => s.SoldAtUtc.ToLocalTime().Hour == hour).ToList();
+            var whishInHour = whish.Where(s => s.SoldAtUtc.ToLocalTime().Hour == hour).ToList();
             var revenue = posInHour.Sum(s => s.TotalAmount)
                 - returnsInHour.Sum(r => r.Revenue)
                 + repairsInHour.Sum(r => r.Revenue)
-                + katshInHour.Sum(s => s.RevenueUsd);
+                + whishInHour.Sum(s => s.RevenueUsd);
             hourly.Add(new InsightsBarBucketViewModel
             {
                 Label = new DateTime(2000, 1, 1, hour, 0, 0).ToString("h tt"),
                 Revenue = revenue,
-                Count = posInHour.Count + returnsInHour.Count + repairsInHour.Count + katshInHour.Count
+                Count = posInHour.Count + returnsInHour.Count + repairsInHour.Count + whishInHour.Count
             });
         }
 
@@ -427,10 +427,10 @@ public sealed class InsightsController : Controller
             })
             .ToListAsync(cancellationToken);
 
-        var katshRecords = katsh.Select(s => new InsightsRecordRowViewModel
+        var whishRecords = whish.Select(s => new InsightsRecordRowViewModel
         {
             TimeUtc = new DateTimeOffset(DateTime.SpecifyKind(s.SoldAtUtc, DateTimeKind.Utc)),
-            Type = $"Katsh · {s.Provider}",
+            Type = $"Whish · {s.Provider}",
             Reference = s.Currency,
             Description = s.Label,
             PaymentMethod = s.PaymentMethod,
@@ -447,7 +447,7 @@ public sealed class InsightsController : Controller
             Amount = -r.Revenue
         });
 
-        var records = posRecords.Concat(repairRecords).Concat(katshRecords).Concat(returnRecords)
+        var records = posRecords.Concat(repairRecords).Concat(whishRecords).Concat(returnRecords)
             .OrderByDescending(r => r.TimeUtc)
             .ToList();
 
@@ -457,11 +457,11 @@ public sealed class InsightsController : Controller
             TotalRevenue = totalRevenue,
             PosSales = posSalesTotal,
             RepairDelivered = repairRevenue,
-            KatshSales = katshRevenue,
+            WhishSales = whishRevenue,
             GrossProfit = grossProfit,
             PosSaleCount = data.PosSales.Count,
             RepairCount = data.Repairs.Count,
-            KatshSaleCount = katshCount,
+            WhishSaleCount = whishCount,
             Hourly = hourly,
             Records = records
         });
@@ -537,15 +537,15 @@ public sealed class InsightsController : Controller
 
         var data = await LoadPeriodAsync(monthStart, monthEnd, startDate, endDateInclusive, cancellationToken);
         var lbpPerUsd = await GetLbpPerUsdAsync(cancellationToken);
-        var katsh = ToUsdSales(await _katshSales.GetByMonthAsync(year, month, cancellationToken), lbpPerUsd);
-        var (katshRevenue, katshCost, katshCount) = SumKatsh(katsh);
+        var whish = ToUsdSales(await _whishSales.GetByMonthAsync(year, month, cancellationToken), lbpPerUsd);
+        var (whishRevenue, whishCost, whishCount) = SumWhish(whish);
 
         var posSalesTotal = NetPosRevenue(data);
         var productCost = NetProductCost(data);
         var repairRevenue = data.Repairs.Sum(x => x.Revenue);
         var repairCost = data.Repairs.Sum(x => x.PartsCost);
-        var totalRevenue = posSalesTotal + repairRevenue + katshRevenue;
-        var grossProfit = posSalesTotal - productCost + (repairRevenue - repairCost) + (katshRevenue - katshCost);
+        var totalRevenue = posSalesTotal + repairRevenue + whishRevenue;
+        var grossProfit = posSalesTotal - productCost + (repairRevenue - repairCost) + (whishRevenue - whishCost);
         var expenses = data.Expenses.Sum(x => x.Amount);
 
         var weekCount = (int)Math.Ceiling(daysInMonth / 7.0);
@@ -557,20 +557,20 @@ public sealed class InsightsController : Controller
             var costInWeek = data.PosLines.Where(l => WeekIndex(l.CompletedAtUtc) == week).Sum(l => l.LineCostTotal)
                 - returnsInWeek.Sum(r => r.Cost);
             var repairsInWeek = data.Repairs.Where(r => WeekIndex(r.ModifiedAtUtc) == week).ToList();
-            var katshInWeek = katsh.Where(s => (s.SaleDate.Day - 1) / 7 == week).ToList();
+            var whishInWeek = whish.Where(s => (s.SaleDate.Day - 1) / 7 == week).ToList();
             var weekPos = posInWeek.Sum(s => s.TotalAmount) - returnsInWeek.Sum(r => r.Revenue);
             var weekRepair = repairsInWeek.Sum(r => r.Revenue);
             var weekRepairCost = repairsInWeek.Sum(r => r.PartsCost);
-            var weekKatsh = katshInWeek.Sum(s => s.RevenueUsd);
-            var weekKatshCost = katshInWeek.Sum(s => s.CostUsd);
+            var weekWhish = whishInWeek.Sum(s => s.RevenueUsd);
+            var weekWhishCost = whishInWeek.Sum(s => s.CostUsd);
             var weekExpenses = data.Expenses.Where(e => (e.ExpenseDate.Day - 1) / 7 == week).Sum(e => e.Amount);
             weekly.Add(new InsightsBarBucketViewModel
             {
                 Label = $"Week {week + 1}",
-                Revenue = weekPos + weekRepair + weekKatsh,
-                GrossProfit = weekPos - costInWeek + (weekRepair - weekRepairCost) + (weekKatsh - weekKatshCost),
+                Revenue = weekPos + weekRepair + weekWhish,
+                GrossProfit = weekPos - costInWeek + (weekRepair - weekRepairCost) + (weekWhish - weekWhishCost),
                 Expenses = weekExpenses,
-                Count = posInWeek.Count + returnsInWeek.Count + repairsInWeek.Count + katshInWeek.Count
+                Count = posInWeek.Count + returnsInWeek.Count + repairsInWeek.Count + whishInWeek.Count
             });
         }
 
@@ -582,21 +582,21 @@ public sealed class InsightsController : Controller
             TotalRevenue = totalRevenue,
             PosSales = posSalesTotal,
             RepairDelivered = repairRevenue,
-            KatshSales = katshRevenue,
+            WhishSales = whishRevenue,
             GrossProfit = grossProfit,
             Expenses = expenses,
             PosSaleCount = data.PosSales.Count,
             RepairCount = data.Repairs.Count,
-            KatshSaleCount = katshCount,
+            WhishSaleCount = whishCount,
             Weekly = weekly,
-            Categories = MergeKatshIntoBreakdown(
+            Categories = MergeWhishIntoBreakdown(
                 ApplyReturnsToBreakdown(BuildBreakdown(data.PosLines, x => x.Category), data.CustomerReturns, x => x.Category),
-                katsh,
-                s => $"Katsh · {s.Provider}"),
-            Brands = MergeKatshIntoBreakdown(
+                whish,
+                s => $"Whish · {s.Provider}"),
+            Brands = MergeWhishIntoBreakdown(
                 ApplyReturnsToBreakdown(BuildBreakdown(data.PosLines, x => x.BrandName), data.CustomerReturns, x => x.BrandName),
-                katsh,
-                s => $"Katsh · {s.Provider}")
+                whish,
+                s => $"Whish · {s.Provider}")
         });
 
         static int WeekIndex(DateTimeOffset value) => (value.UtcDateTime.Day - 1) / 7;
@@ -635,17 +635,17 @@ public sealed class InsightsController : Controller
 
         var data = await LoadPeriodAsync(yearStart, yearEnd, startDate, endDateInclusive, cancellationToken);
         var lbpPerUsd = await GetLbpPerUsdAsync(cancellationToken);
-        var katsh = ToUsdSales(
-            await _katshSales.GetInSaleDateRangeAsync(startDate, endDateInclusive, cancellationToken),
+        var whish = ToUsdSales(
+            await _whishSales.GetInSaleDateRangeAsync(startDate, endDateInclusive, cancellationToken),
             lbpPerUsd);
-        var (katshRevenue, katshCost, katshCount) = SumKatsh(katsh);
+        var (whishRevenue, whishCost, whishCount) = SumWhish(whish);
 
         var posSalesTotal = NetPosRevenue(data);
         var productCost = NetProductCost(data);
         var repairRevenue = data.Repairs.Sum(x => x.Revenue);
         var repairCost = data.Repairs.Sum(x => x.PartsCost);
-        var totalRevenue = posSalesTotal + repairRevenue + katshRevenue;
-        var grossProfit = posSalesTotal - productCost + (repairRevenue - repairCost) + (katshRevenue - katshCost);
+        var totalRevenue = posSalesTotal + repairRevenue + whishRevenue;
+        var grossProfit = posSalesTotal - productCost + (repairRevenue - repairCost) + (whishRevenue - whishCost);
         var expenses = data.Expenses.Sum(x => x.Amount);
 
         var monthly = new List<InsightsBarBucketViewModel>(12);
@@ -656,20 +656,20 @@ public sealed class InsightsController : Controller
             var costInMonth = data.PosLines.Where(l => l.CompletedAtUtc.UtcDateTime.Month == m).Sum(l => l.LineCostTotal)
                 - returnsInMonth.Sum(r => r.Cost);
             var repairsInMonth = data.Repairs.Where(r => r.ModifiedAtUtc.UtcDateTime.Month == m).ToList();
-            var katshInMonth = katsh.Where(s => s.SaleDate.Month == m).ToList();
+            var whishInMonth = whish.Where(s => s.SaleDate.Month == m).ToList();
             var monthPos = posInMonth.Sum(s => s.TotalAmount) - returnsInMonth.Sum(r => r.Revenue);
             var monthRepair = repairsInMonth.Sum(r => r.Revenue);
             var monthRepairCost = repairsInMonth.Sum(r => r.PartsCost);
-            var monthKatsh = katshInMonth.Sum(s => s.RevenueUsd);
-            var monthKatshCost = katshInMonth.Sum(s => s.CostUsd);
+            var monthWhish = whishInMonth.Sum(s => s.RevenueUsd);
+            var monthWhishCost = whishInMonth.Sum(s => s.CostUsd);
             var monthExpenses = data.Expenses.Where(e => e.ExpenseDate.Month == m).Sum(e => e.Amount);
             monthly.Add(new InsightsBarBucketViewModel
             {
                 Label = new DateTime(2000, m, 1).ToString("MMM"),
-                Revenue = monthPos + monthRepair + monthKatsh,
-                GrossProfit = monthPos - costInMonth + (monthRepair - monthRepairCost) + (monthKatsh - monthKatshCost),
+                Revenue = monthPos + monthRepair + monthWhish,
+                GrossProfit = monthPos - costInMonth + (monthRepair - monthRepairCost) + (monthWhish - monthWhishCost),
                 Expenses = monthExpenses,
-                Count = posInMonth.Count + returnsInMonth.Count + repairsInMonth.Count + katshInMonth.Count
+                Count = posInMonth.Count + returnsInMonth.Count + repairsInMonth.Count + whishInMonth.Count
             });
         }
 
@@ -681,21 +681,21 @@ public sealed class InsightsController : Controller
             TotalRevenue = totalRevenue,
             PosSales = posSalesTotal,
             RepairDelivered = repairRevenue,
-            KatshSales = katshRevenue,
+            WhishSales = whishRevenue,
             GrossProfit = grossProfit,
             Expenses = expenses,
             PosSaleCount = data.PosSales.Count,
             RepairCount = data.Repairs.Count,
-            KatshSaleCount = katshCount,
+            WhishSaleCount = whishCount,
             Monthly = monthly,
-            Categories = MergeKatshIntoBreakdown(
+            Categories = MergeWhishIntoBreakdown(
                 ApplyReturnsToBreakdown(BuildBreakdown(data.PosLines, x => x.Category), data.CustomerReturns, x => x.Category),
-                katsh,
-                s => $"Katsh · {s.Provider}"),
-            Brands = MergeKatshIntoBreakdown(
+                whish,
+                s => $"Whish · {s.Provider}"),
+            Brands = MergeWhishIntoBreakdown(
                 ApplyReturnsToBreakdown(BuildBreakdown(data.PosLines, x => x.BrandName), data.CustomerReturns, x => x.BrandName),
-                katsh,
-                s => $"Katsh · {s.Provider}")
+                whish,
+                s => $"Whish · {s.Provider}")
         });
     }
 

@@ -1,7 +1,8 @@
 @model Biktal.WebMVC.ViewComponents.ModuleNavViewModel
 @if (Model.UseModuleBar)
 {
-    <div class="bk-inv-nav @(Model.ShowInventoryExcel ? null : "bk-inv-nav--no-excel")">
+    var hasEndAction = !string.IsNullOrWhiteSpace(Model.EndActionLabel) && !string.IsNullOrWhiteSpace(Model.EndAction);
+    <div class="bk-inv-nav @(Model.ShowInventoryExcel ? null : "bk-inv-nav--no-excel") @(hasEndAction ? "bk-inv-nav--end-action" : null)">
         <div class="bk-inv-nav__side">
             <p class="bk-landing-badge bk-inv-nav__title">@Model.NavTitle</p>
         </div>
@@ -55,6 +56,12 @@
                    aria-label="Import or export Excel">
                     <i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i>
                 </a>
+            }
+            else if (hasEndAction)
+            {
+                <a asp-controller="@(Model.EndController ?? Model.Controller)"
+                   asp-action="@Model.EndAction"
+                   class="bk-inv-nav__back">@Model.EndActionLabel</a>
             }
         </div>
     </div>
@@ -130,18 +137,18 @@ else
                 || string.Equals(Model.ActiveAction, "New", StringComparison.OrdinalIgnoreCase)))
             return true;
 
-        if (string.Equals(controller, "Katsh", StringComparison.OrdinalIgnoreCase)
-            && string.Equals(Model.Controller, "Katsh", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(controller, "Whish", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(Model.Controller, "Whish", StringComparison.OrdinalIgnoreCase))
         {
-            if (string.Equals(link.Action, "Index", StringComparison.OrdinalIgnoreCase) && IsKatshVoucherAction(Model.ActiveAction))
+            if (string.Equals(link.Action, "Index", StringComparison.OrdinalIgnoreCase) && IsWhishVoucherAction(Model.ActiveAction))
                 return true;
-            if (string.Equals(link.Action, "Airtime", StringComparison.OrdinalIgnoreCase) && IsKatshAirtimeAction(Model.ActiveAction))
+            if (string.Equals(link.Action, "Airtime", StringComparison.OrdinalIgnoreCase) && IsWhishAirtimeAction(Model.ActiveAction))
                 return true;
-            if (string.Equals(link.Action, "CreditsOnMobile", StringComparison.OrdinalIgnoreCase) && IsKatshMobileCreditsAction(Model.ActiveAction))
+            if (string.Equals(link.Action, "CreditsOnMobile", StringComparison.OrdinalIgnoreCase) && IsWhishMobileCreditsAction(Model.ActiveAction))
                 return true;
-            if (string.Equals(link.Action, "ValidityDays", StringComparison.OrdinalIgnoreCase) && IsKatshValidityDaysAction(Model.ActiveAction))
+            if (string.Equals(link.Action, "ValidityDays", StringComparison.OrdinalIgnoreCase) && IsWhishValidityDaysAction(Model.ActiveAction))
                 return true;
-            if (string.Equals(link.Action, "Balance", StringComparison.OrdinalIgnoreCase) && IsKatshBalanceAction(Model.ActiveAction))
+            if (string.Equals(link.Action, "Balance", StringComparison.OrdinalIgnoreCase) && IsWhishBalanceAction(Model.ActiveAction))
                 return true;
         }
 
@@ -214,7 +221,7 @@ else
     private static bool IsPurchaseAction(string? action) =>
         action is "PurchaseOrders" or "PurchaseOrderDetail" or "SupplierNotes" or "Suppliers";
 
-    private static bool IsKatshVoucherAction(string? action) =>
+    private static bool IsWhishVoucherAction(string? action) =>
         string.Equals(action, "Touch", StringComparison.OrdinalIgnoreCase)
         || string.Equals(action, "Alfa", StringComparison.OrdinalIgnoreCase)
         || string.Equals(action, "ICloud", StringComparison.OrdinalIgnoreCase)
@@ -226,20 +233,20 @@ else
         || string.Equals(action, "SellTouchVoucher", StringComparison.OrdinalIgnoreCase)
         || string.Equals(action, "CreateManualSale", StringComparison.OrdinalIgnoreCase);
 
-    private static bool IsKatshAirtimeAction(string? action) =>
+    private static bool IsWhishAirtimeAction(string? action) =>
         string.Equals(action, "SaveAirtimePrices", StringComparison.OrdinalIgnoreCase)
         || string.Equals(action, "SellAirtime", StringComparison.OrdinalIgnoreCase);
 
-    private static bool IsKatshMobileCreditsAction(string? action) =>
+    private static bool IsWhishMobileCreditsAction(string? action) =>
         string.Equals(action, "SaveMobileCreditsPrices", StringComparison.OrdinalIgnoreCase)
         || string.Equals(action, "SellMobileCredits", StringComparison.OrdinalIgnoreCase)
         || string.Equals(action, "AddMobileCreditsBalance", StringComparison.OrdinalIgnoreCase);
 
-    private static bool IsKatshValidityDaysAction(string? action) =>
+    private static bool IsWhishValidityDaysAction(string? action) =>
         string.Equals(action, "SaveValidityDaysPrices", StringComparison.OrdinalIgnoreCase)
         || string.Equals(action, "SellValidityDays", StringComparison.OrdinalIgnoreCase);
 
-    private static bool IsKatshBalanceAction(string? action) =>
+    private static bool IsWhishBalanceAction(string? action) =>
         string.Equals(action, "OpenBalance", StringComparison.OrdinalIgnoreCase)
         || string.Equals(action, "AdjustBalance", StringComparison.OrdinalIgnoreCase)
         || string.Equals(action, "AddBalance", StringComparison.OrdinalIgnoreCase)

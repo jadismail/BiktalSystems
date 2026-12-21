@@ -27,7 +27,7 @@
             <div>
                 <div class="bk-reports-kpi-label">Total revenue</div>
                 <div class="bk-reports-kpi-value">@Model.TotalRevenue.ToString("C0", money)</div>
-                <div class="bk-reports-kpi-hint">@Model.PosSaleCount POS · @Model.RepairCount repairs · @Model.KatshSaleCount Katsh · returns deducted</div>
+                <div class="bk-reports-kpi-hint">@Model.PosSaleCount POS · @Model.RepairCount repairs · @Model.WhishSaleCount Whish · returns deducted</div>
             </div>
         </article>
         <article class="bk-reports-kpi">
@@ -49,9 +49,9 @@
         <article class="bk-reports-kpi">
             <div class="bk-reports-kpi-icon" aria-hidden="true"><i class="bi bi-sim"></i></div>
             <div>
-                <div class="bk-reports-kpi-label">Katsh sales</div>
-                <div class="bk-reports-kpi-value">@Model.KatshSales.ToString("C0", money)</div>
-                <div class="bk-reports-kpi-hint">@Model.KatshSaleCount sale(s) · USD</div>
+                <div class="bk-reports-kpi-label">Whish sales</div>
+                <div class="bk-reports-kpi-value">@Model.WhishSales.ToString("C0", money)</div>
+                <div class="bk-reports-kpi-hint">@Model.WhishSaleCount sale(s) · USD</div>
             </div>
         </article>
         <article class="bk-reports-kpi">
@@ -135,7 +135,7 @@
                                     {
                                         <span class="bk-finance-type bk-finance-type--expense">@r.Type</span>
                                     }
-                                    else if (r.Type.StartsWith("Katsh", StringComparison.OrdinalIgnoreCase))
+                                    else if (r.Type.StartsWith("Whish", StringComparison.OrdinalIgnoreCase))
                                     {
                                         <span class="bk-finance-type bk-finance-type--asset">@r.Type</span>
                                     }

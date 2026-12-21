@@ -1,0 +1,17 @@
+@model (decimal Usd, decimal Lbp)
+@using System.Globalization
+@{
+    var money = CultureInfo.GetCultureInfo("en-US");
+    var lbp = CultureInfo.InvariantCulture;
+}
+
+<aside class="bk-whish-balances" aria-label="Whish account balances">
+    <div class="bk-whish-balance bk-whish-balance--usd">
+        <span class="bk-whish-balance-label">USD</span>
+        <span class="bk-whish-balance-value">@Model.Usd.ToString("C", money)</span>
+    </div>
+    <div class="bk-whish-balance bk-whish-balance--lbp">
+        <span class="bk-whish-balance-label">LBP</span>
+        <span class="bk-whish-balance-value">@Model.Lbp.ToString("N0", lbp) L.L</span>
+    </div>
+</aside>

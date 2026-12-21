@@ -163,14 +163,63 @@ public sealed class InstallmentPlanDetailViewModel
 
     public DateOnly StartDate { get; init; }
 
+    public DateTimeOffset OpenedAtUtc { get; init; }
+
     public string? Notes { get; init; }
+
+    public string? UserNotes { get; init; }
+
+    public decimal DiscountAmount { get; init; }
+
+    public decimal OpenedAmount { get; init; }
+
+    public decimal LaterChargesAmount { get; init; }
+
+    public int LaterChargeCount { get; init; }
 
     public string? OpeningJournalReference { get; init; }
 
     public IReadOnlyList<InstallmentPaymentRowViewModel> Payments { get; init; } =
         Array.Empty<InstallmentPaymentRowViewModel>();
 
+    public IReadOnlyList<DebitHistoryRowViewModel> History { get; init; } =
+        Array.Empty<DebitHistoryRowViewModel>();
+
     public RecordInstallmentPaymentFormModel PaymentForm { get; init; } = new();
+}
+
+public enum DebitHistoryKind
+{
+    Charge,
+    Discount,
+    Payment
+}
+
+public sealed class DebitHistoryRowViewModel
+{
+    public DateTimeOffset OccurredAtUtc { get; init; }
+
+    public DebitHistoryKind Kind { get; init; }
+
+    public string Title { get; init; } = string.Empty;
+
+    public string? Detail { get; init; }
+
+    public string? SaleNumber { get; init; }
+
+    public string? Method { get; init; }
+
+    public decimal ChargeAmount { get; set; }
+
+    public decimal PaymentAmount { get; init; }
+
+    public decimal BalanceAfter { get; set; }
+
+    public int SortOrder { get; init; }
+
+    public decimal SignedAmount => Kind == DebitHistoryKind.Payment
+        ? -PaymentAmount
+        : ChargeAmount;
 }
 
 public sealed class InstallmentScheduleRowViewModel
@@ -206,7 +255,7 @@ public sealed class RecordInstallmentPaymentFormModel : IValidatableObject
     public Guid PlanId { get; set; }
 
     [Display(Name = "Amount (USD)")]
-    public decimal Amount { get; set; }
+    public decimal? Amount { get; set; }
 
     [Required]
     [Display(Name = "Payment method")]
@@ -218,7 +267,7 @@ public sealed class RecordInstallmentPaymentFormModel : IValidatableObject
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
-        if (Amount <= 0m || Amount > MaxMoney)
+        if (Amount is null or <= 0m || Amount > MaxMoney)
             yield return new ValidationResult($"Amount must be between 0.01 and {MaxMoney:N2}.", new[] { nameof(Amount) });
     }
 }

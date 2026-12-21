@@ -5,87 +5,72 @@
 
 <div class="bk-landing">
     <section class="bk-landing-hero" aria-labelledby="bk-landing-title">
-        <div class="bk-landing-hero-bg" aria-hidden="true"></div>
-        <div class="bk-landing-orbs" aria-hidden="true">
-            <span class="bk-landing-orb bk-landing-orb--a"></span>
-            <span class="bk-landing-orb bk-landing-orb--b"></span>
-            <span class="bk-landing-orb bk-landing-orb--c"></span>
-        </div>
         <div class="container bk-landing-hero-inner">
-            <div class="col-lg-8 col-xl-7 px-0">
-                <img class="bk-landing-hero-logo" src="~/img/khulasa-retail-dark.jpg" alt="Khulasa Retail" width="1024" height="727" />
-                <h1 id="bk-landing-title" class="bk-landing-title">
-                    One calm workspace for your <span class="bk-landing-title-accent">retail floor</span>.
-                </h1>
-                <p class="bk-landing-lead">
-                    Point of sale, inventory, repairs, CRM, and expenses — built for phone and accessory stores by Khulasa Systems.
-                </p>
-                <div class="bk-landing-cta d-flex flex-wrap gap-2">
-                    <a class="btn btn-primary btn-lg" asp-controller="Account" asp-action="Login">
-                        <i class="bi bi-box-arrow-in-right me-2" aria-hidden="true"></i>Sign in
-                    </a>
-                    <a class="btn btn-outline-secondary btn-lg" asp-controller="Account" asp-action="Register">
-                        Create account
-                    </a>
-                </div>
-                <ul class="bk-landing-trust list-unstyled mb-0">
-                    <li><i class="bi bi-shield-check" aria-hidden="true"></i> Role-based access</li>
-                    <li><i class="bi bi-shop" aria-hidden="true"></i> Built for retail teams</li>
-                    <li><i class="bi bi-moon-stars" aria-hidden="true"></i> Light &amp; dark theme</li>
-                </ul>
+            <p class="bk-landing-eyebrow">Retail workspace</p>
+            <h1 id="bk-landing-title" class="bk-landing-title">
+                One calm workspace<br />for your retail floor.
+            </h1>
+            <p class="bk-landing-lead">
+                Point of sale, inventory, repairs, CRM, and expenses — built for phone and accessory stores.
+            </p>
+            <div class="bk-landing-cta">
+                <a class="btn btn-primary btn-lg" asp-controller="Account" asp-action="Login">Sign in</a>
+                <a class="bk-landing-text-link" asp-controller="Account" asp-action="Register">
+                    Create account <span aria-hidden="true">›</span>
+                </a>
             </div>
         </div>
     </section>
 
     <section class="bk-landing-modules" aria-labelledby="bk-landing-modules-title">
         <div class="container">
-            <div class="bk-landing-section-head text-center">
-                <h2 id="bk-landing-modules-title" class="bk-landing-section-title">Everything in one platform</h2>
-                <p class="bk-landing-section-lead">Open the modules you need today — each area is built for phone and accessory retail workflows.</p>
+            <div class="bk-landing-section-head">
+                <h2 id="bk-landing-modules-title" class="bk-landing-section-title">Everything in one place.</h2>
+                <p class="bk-landing-section-lead">The tools your floor needs, quietly arranged.</p>
             </div>
             <div class="bk-landing-module-grid">
                 <article class="bk-landing-module">
-                    <div class="bk-landing-module-icon bk-landing-module-icon--pos"><i class="bi bi-cash-stack" aria-hidden="true"></i></div>
+                    <div class="bk-landing-module-icon"><i class="bi bi-cash-stack" aria-hidden="true"></i></div>
                     <h3 class="bk-landing-module-name">POS</h3>
-                    <p class="bk-landing-module-desc">Fast checkout, tax, receipts, and LBP change split for cashiers.</p>
+                    <p class="bk-landing-module-desc">Fast checkout, tax, receipts, and change at the register.</p>
                 </article>
                 <article class="bk-landing-module">
-                    <div class="bk-landing-module-icon bk-landing-module-icon--inv"><i class="bi bi-box-seam" aria-hidden="true"></i></div>
+                    <div class="bk-landing-module-icon"><i class="bi bi-box-seam" aria-hidden="true"></i></div>
                     <h3 class="bk-landing-module-name">Inventory</h3>
                     <p class="bk-landing-module-desc">Products, stock, warehouses, and purchase orders.</p>
                 </article>
                 <article class="bk-landing-module">
-                    <div class="bk-landing-module-icon bk-landing-module-icon--rep"><i class="bi bi-tools" aria-hidden="true"></i></div>
+                    <div class="bk-landing-module-icon"><i class="bi bi-tools" aria-hidden="true"></i></div>
                     <h3 class="bk-landing-module-name">Repairs</h3>
                     <p class="bk-landing-module-desc">Device check-in, tickets, and repair status tracking.</p>
                 </article>
                 <article class="bk-landing-module">
-                    <div class="bk-landing-module-icon bk-landing-module-icon--fin"><i class="bi bi-receipt" aria-hidden="true"></i></div>
+                    <div class="bk-landing-module-icon"><i class="bi bi-receipt" aria-hidden="true"></i></div>
                     <h3 class="bk-landing-module-name">Expenses</h3>
                     <p class="bk-landing-module-desc">Vendor bills, categories, and operating costs.</p>
                 </article>
                 <article class="bk-landing-module">
-                    <div class="bk-landing-module-icon bk-landing-module-icon--crm"><i class="bi bi-people" aria-hidden="true"></i></div>
+                    <div class="bk-landing-module-icon"><i class="bi bi-people" aria-hidden="true"></i></div>
                     <h3 class="bk-landing-module-name">CRM</h3>
                     <p class="bk-landing-module-desc">Customers, debits, loyalty, and complaints.</p>
                 </article>
                 <article class="bk-landing-module">
-                    <div class="bk-landing-module-icon bk-landing-module-icon--rpt"><i class="bi bi-clipboard-data" aria-hidden="true"></i></div>
+                    <div class="bk-landing-module-icon"><i class="bi bi-clipboard-data" aria-hidden="true"></i></div>
                     <h3 class="bk-landing-module-name">Operations</h3>
-                    <p class="bk-landing-module-desc">Daily sales, inventory, repairs, and purchase order reports.</p>
+                    <p class="bk-landing-module-desc">Daily sales, inventory, repairs, and order reports.</p>
                 </article>
                 <article class="bk-landing-module">
-                    <div class="bk-landing-module-icon bk-landing-module-icon--rpt"><i class="bi bi-lightbulb" aria-hidden="true"></i></div>
+                    <div class="bk-landing-module-icon"><i class="bi bi-lightbulb" aria-hidden="true"></i></div>
                     <h3 class="bk-landing-module-name">Insights</h3>
-                    <p class="bk-landing-module-desc">Business health — revenue, margin, expenses, and cash position.</p>
+                    <p class="bk-landing-module-desc">Revenue, margin, expenses, and cash position.</p>
                 </article>
                 <article class="bk-landing-module">
-                    <div class="bk-landing-module-icon bk-landing-module-icon--stf"><i class="bi bi-person-badge" aria-hidden="true"></i></div>
+                    <div class="bk-landing-module-icon"><i class="bi bi-person-badge" aria-hidden="true"></i></div>
                     <h3 class="bk-landing-module-name">Staff</h3>
                     <p class="bk-landing-module-desc">Team profiles, attendance, and payroll runs.</p>
                 </article>
                 <article class="bk-landing-module">
-                    <div class="bk-landing-module-icon bk-landing-module-icon--adm"><i class="bi bi-gear" aria-hidden="true"></i></div>
+                    <div class="bk-landing-module-icon"><i class="bi bi-gear" aria-hidden="true"></i></div>
                     <h3 class="bk-landing-module-name">Admin</h3>
                     <p class="bk-landing-module-desc">Store settings, branches, users, tax, and backups.</p>
                 </article>
@@ -95,28 +80,20 @@
 
     <section class="bk-landing-features" aria-labelledby="bk-landing-features-title">
         <div class="container">
-            <div class="row g-4">
-                <div class="col-md-4">
-                    <div class="bk-landing-feature-card h-100">
-                        <div class="bk-landing-feature-icon"><i class="bi bi-lightning-charge-fill" aria-hidden="true"></i></div>
-                        <h3 class="h6 fw-bold mb-2">Built for the counter</h3>
-                        <p class="small text-muted mb-0 fw-semibold">POS is tuned for quick scans, cart edits, and printing receipts — with optional Lebanese pound change math at the register.</p>
-                    </div>
-                </div>
-                <div class="col-md-4">
-                    <div class="bk-landing-feature-card h-100">
-                        <div class="bk-landing-feature-icon"><i class="bi bi-wrench-adjustable" aria-hidden="true"></i></div>
-                        <h3 class="h6 fw-bold mb-2">Repairs + retail together</h3>
-                        <p class="small text-muted mb-0 fw-semibold">Track repair tickets alongside phone sales and accessories — one store, one system.</p>
-                    </div>
-                </div>
-                <div class="col-md-4">
-                    <div class="bk-landing-feature-card h-100">
-                        <div class="bk-landing-feature-icon"><i class="bi bi-journal-check" aria-hidden="true"></i></div>
-                        <h3 class="h6 fw-bold mb-2">Expenses in one place</h3>
-                        <p class="small text-muted mb-0 fw-semibold">Log rent, utilities, and vendor bills with a date, category, and amount.</p>
-                    </div>
-                </div>
+            <h2 id="bk-landing-features-title" class="visually-hidden">Why this workspace</h2>
+            <div class="bk-landing-feature-row">
+                <article class="bk-landing-feature-card">
+                    <h3>Built for the counter</h3>
+                    <p>Quick scans, cart edits, and receipts — with optional Lebanese pound change math at the register.</p>
+                </article>
+                <article class="bk-landing-feature-card">
+                    <h3>Repairs and retail together</h3>
+                    <p>Track repair tickets alongside phone sales and accessories in one store system.</p>
+                </article>
+                <article class="bk-landing-feature-card">
+                    <h3>Expenses in one place</h3>
+                    <p>Log rent, utilities, and vendor bills with a date, category, and amount.</p>
+                </article>
             </div>
         </div>
     </section>
@@ -124,13 +101,13 @@
     <section class="bk-landing-cta-band" aria-labelledby="bk-landing-cta-title">
         <div class="container">
             <div class="bk-landing-cta-card">
-                <div class="bk-landing-cta-copy">
-                    <h2 id="bk-landing-cta-title" class="h4 fw-bold mb-2">Ready to open your workspace?</h2>
-                    <p class="small text-muted mb-0 fw-semibold">Sign in with your store account, or create the first user to become administrator on a fresh database.</p>
-                </div>
-                <div class="bk-landing-cta-actions d-flex flex-wrap gap-2">
+                <h2 id="bk-landing-cta-title" class="bk-landing-cta-title">Ready when you are.</h2>
+                <p class="bk-landing-cta-lead">Sign in with your store account, or create the first user to become administrator on a fresh database.</p>
+                <div class="bk-landing-cta">
                     <a class="btn btn-primary btn-lg" asp-controller="Account" asp-action="Login">Sign in</a>
-                    <a class="btn btn-outline-secondary btn-lg" asp-controller="Account" asp-action="Register">Get started</a>
+                    <a class="bk-landing-text-link" asp-controller="Account" asp-action="Register">
+                        Get started <span aria-hidden="true">›</span>
+                    </a>
                 </div>
             </div>
         </div>

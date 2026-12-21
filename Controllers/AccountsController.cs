@@ -21,18 +21,18 @@ public sealed class AccountsController : Controller
 
     private readonly ApplicationDbContext _db;
     private readonly CashboxSessionService _cashbox;
-    private readonly KatshSaleHistoryStore _katshSales;
+    private readonly WhishSaleHistoryStore _whishSales;
     private readonly UserManager<ApplicationUser> _userManager;
 
     public AccountsController(
         ApplicationDbContext db,
         CashboxSessionService cashbox,
-        KatshSaleHistoryStore katshSales,
+        WhishSaleHistoryStore whishSales,
         UserManager<ApplicationUser> userManager)
     {
         _db = db;
         _cashbox = cashbox;
-        _katshSales = katshSales;
+        _whishSales = whishSales;
         _userManager = userManager;
     }
 
@@ -111,14 +111,17 @@ public sealed class AccountsController : Controller
         var cashVariance = result.CashVariance;
         var whishVariance = result.WhishVariance;
 
-        // Fold Katsh Cash/Whish into the closed session snapshot (cashbox service only sees POS/repairs).
-        var adjusted = await ApplyKatshToClosedSessionAsync(model.SessionId, cancellationToken);
-        if (adjusted is not null)
+        // Fold Whish and debit Cash/Whish into the closed session snapshot
+        // (cashbox service only sees POS/repairs).
+        var adjusted = await ApplyWhishToClosedSessionAsync(model.SessionId, cancellationToken);
+        var debitAdjusted = await ApplyDebitPaymentsToClosedSessionAsync(model.SessionId, cancellationToken);
+        var snapshot = debitAdjusted ?? adjusted;
+        if (snapshot is not null)
         {
-            expectedCash = adjusted.ExpectedCash;
-            expectedWhish = adjusted.ExpectedWhish;
-            cashVariance = adjusted.CashVariance;
-            whishVariance = adjusted.WhishVariance;
+            expectedCash = snapshot.ExpectedCash;
+            expectedWhish = snapshot.ExpectedWhish;
+            cashVariance = snapshot.CashVariance;
+            whishVariance = snapshot.WhishVariance;
         }
 
         var cashMsg = FormatVarianceMessage("Cash", cashVariance);
@@ -149,9 +152,10 @@ public sealed class AccountsController : Controller
         if (openSession is not null && openSession.SessionDate == selectedDate)
         {
             totals = await _cashbox.GetSessionPaymentTotalsAsync(openSession.Id, cancellationToken);
-            var katsh = await GetKatshContributionAsync(openSession.Id, cancellationToken);
-            var cashSales = CashboxSessionService.RoundMoney(totals.CashTotal + katsh.CashUsd);
-            var whishSales = CashboxSessionService.RoundMoney(totals.WhishTotal + katsh.WhishUsd);
+            var whish = await GetWhishContributionAsync(openSession.Id, cancellationToken);
+            var debits = await GetDebitContributionAsync(openSession.OpenedAtUtc, openSession.ClosedAtUtc, cancellationToken);
+            var cashSales = CashboxSessionService.RoundMoney(totals.CashTotal + whish.CashUsd + debits.CashUsd);
+            var whishSales = CashboxSessionService.RoundMoney(totals.WhishTotal + whish.WhishUsd + debits.WhishUsd);
             active = new CashboxActiveSessionViewModel
             {
                 Id = openSession.Id,
@@ -164,7 +168,7 @@ public sealed class AccountsController : Controller
                 WhishSalesTotal = whishSales,
                 ExpectedCash = CashboxSessionService.RoundMoney(openSession.OpeningCashFloat + cashSales),
                 ExpectedWhish = CashboxSessionService.RoundMoney(openSession.OpeningWhishBalance + whishSales),
-                SaleCount = totals.SaleCount + katsh.SaleCount,
+                SaleCount = totals.SaleCount + whish.SaleCount,
                 OpenNotes = CashboxSessionActorNotes.ExtractUserNotes(openSession.OpenNotes)
             };
         }
@@ -297,33 +301,93 @@ public sealed class AccountsController : Controller
         return settings?.LbpPerUsd ?? 89_500m;
     }
 
-    private async Task<KatshCashboxContribution> GetKatshContributionAsync(
+    private async Task<WhishCashboxContribution> GetWhishContributionAsync(
         Guid sessionId,
         CancellationToken cancellationToken)
     {
         var lbpPerUsd = await GetLbpPerUsdAsync(cancellationToken);
-        return await _katshSales.GetCashboxContributionAsync(sessionId, lbpPerUsd, cancellationToken);
+        return await _whishSales.GetCashboxContributionAsync(sessionId, lbpPerUsd, cancellationToken);
     }
 
-    private async Task<CashboxSession?> ApplyKatshToClosedSessionAsync(
+    private async Task<DebitCashboxContribution> GetDebitContributionAsync(
+        DateTimeOffset openedAtUtc,
+        DateTimeOffset? closedAtUtc,
+        CancellationToken cancellationToken)
+    {
+        var query = _db.InstallmentPayments.AsNoTracking()
+            .Where(p => p.ReceivedAtUtc >= openedAtUtc);
+        if (closedAtUtc is { } closed)
+            query = query.Where(p => p.ReceivedAtUtc <= closed);
+
+        var rows = await query
+            .Select(p => new { p.Method, p.Amount })
+            .ToListAsync(cancellationToken);
+
+        decimal cash = 0m;
+        decimal whish = 0m;
+        var count = 0;
+        foreach (var row in rows)
+        {
+            if (string.Equals(row.Method, "Whish", StringComparison.OrdinalIgnoreCase))
+            {
+                whish += row.Amount;
+                count++;
+            }
+            else if (string.Equals(row.Method, "Cash", StringComparison.OrdinalIgnoreCase))
+            {
+                cash += row.Amount;
+                count++;
+            }
+        }
+
+        return new DebitCashboxContribution(
+            CashboxSessionService.RoundMoney(cash),
+            CashboxSessionService.RoundMoney(whish),
+            count);
+    }
+
+    private async Task<CashboxSession?> ApplyWhishToClosedSessionAsync(
         Guid sessionId,
         CancellationToken cancellationToken)
     {
-        var katsh = await GetKatshContributionAsync(sessionId, cancellationToken);
-        if (katsh.SaleCount == 0 && katsh.CashUsd == 0m && katsh.WhishUsd == 0m)
+        var whish = await GetWhishContributionAsync(sessionId, cancellationToken);
+        if (whish.SaleCount == 0 && whish.CashUsd == 0m && whish.WhishUsd == 0m)
             return null;
 
         var session = await _db.CashboxSessions.FirstOrDefaultAsync(s => s.Id == sessionId, cancellationToken);
         if (session is null || session.Status != CashboxSessionStatus.Closed)
             return null;
 
-        session.CashSalesTotal = CashboxSessionService.RoundMoney(session.CashSalesTotal + katsh.CashUsd);
-        session.WhishSalesTotal = CashboxSessionService.RoundMoney(session.WhishSalesTotal + katsh.WhishUsd);
+        session.CashSalesTotal = CashboxSessionService.RoundMoney(session.CashSalesTotal + whish.CashUsd);
+        session.WhishSalesTotal = CashboxSessionService.RoundMoney(session.WhishSalesTotal + whish.WhishUsd);
         session.ExpectedCash = CashboxSessionService.RoundMoney(session.OpeningCashFloat + session.CashSalesTotal);
         session.ExpectedWhish = CashboxSessionService.RoundMoney(session.OpeningWhishBalance + session.WhishSalesTotal);
         session.CashVariance = CashboxSessionService.RoundMoney(session.CountedCash - session.ExpectedCash);
         session.WhishVariance = CashboxSessionService.RoundMoney(session.CountedWhish - session.ExpectedWhish);
-        session.SaleCount += katsh.SaleCount;
+        session.SaleCount += whish.SaleCount;
+        session.ModifiedAtUtc = DateTimeOffset.UtcNow;
+        await _db.SaveChangesAsync(cancellationToken);
+        return session;
+    }
+
+    private async Task<CashboxSession?> ApplyDebitPaymentsToClosedSessionAsync(
+        Guid sessionId,
+        CancellationToken cancellationToken)
+    {
+        var session = await _db.CashboxSessions.FirstOrDefaultAsync(s => s.Id == sessionId, cancellationToken);
+        if (session is null || session.Status != CashboxSessionStatus.Closed)
+            return null;
+
+        var debits = await GetDebitContributionAsync(session.OpenedAtUtc, session.ClosedAtUtc, cancellationToken);
+        if (debits.PaymentCount == 0 && debits.CashUsd == 0m && debits.WhishUsd == 0m)
+            return null;
+
+        session.CashSalesTotal = CashboxSessionService.RoundMoney(session.CashSalesTotal + debits.CashUsd);
+        session.WhishSalesTotal = CashboxSessionService.RoundMoney(session.WhishSalesTotal + debits.WhishUsd);
+        session.ExpectedCash = CashboxSessionService.RoundMoney(session.OpeningCashFloat + session.CashSalesTotal);
+        session.ExpectedWhish = CashboxSessionService.RoundMoney(session.OpeningWhishBalance + session.WhishSalesTotal);
+        session.CashVariance = CashboxSessionService.RoundMoney(session.CountedCash - session.ExpectedCash);
+        session.WhishVariance = CashboxSessionService.RoundMoney(session.CountedWhish - session.ExpectedWhish);
         session.ModifiedAtUtc = DateTimeOffset.UtcNow;
         await _db.SaveChangesAsync(cancellationToken);
         return session;
@@ -362,4 +426,6 @@ public sealed class AccountsController : Controller
             ? $"{label} over by {variance.ToString("C", MoneyCulture)}."
             : $"{label} short by {Math.Abs(variance).ToString("C", MoneyCulture)}.";
     }
+
+    private sealed record DebitCashboxContribution(decimal CashUsd, decimal WhishUsd, int PaymentCount);
 }
