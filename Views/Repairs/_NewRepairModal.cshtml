@@ -60,7 +60,7 @@
 
                         <div class="col-12">
                             <label asp-for="Form.Phone" class="form-label small fw-bold"></label>
-                            <input asp-for="Form.Phone" class="form-control" type="text" inputmode="text" autocomplete="tel" id="bk-repair-new-phone" />
+                            <input asp-for="Form.Phone" class="form-control" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="tel" id="bk-repair-new-phone" />
                             <span asp-validation-for="Form.Phone" class="text-danger small"></span>
                         </div>
 
@@ -109,7 +109,7 @@
                         </div>
                         <div class="col-md-6">
                             <label class="form-label small fw-bold" for="bk-repair-new-cust-phone">Phone</label>
-                            <input type="text" class="form-control" id="bk-repair-new-cust-phone" inputmode="text" autocomplete="tel" />
+                            <input type="text" class="form-control" id="bk-repair-new-cust-phone" inputmode="numeric" pattern="[0-9]*" autocomplete="tel" />
                         </div>
                         <div class="col-md-6">
                             <label class="form-label small fw-bold" for="bk-repair-new-cust-email">Email</label>

@@ -54,6 +54,7 @@ public sealed class NewRepairTicketFormModel : IValidatableObject
     public Guid CrmCustomerId { get; set; }
 
     [StringLength(64)]
+    [RegularExpression(@"^\d*$", ErrorMessage = "Phone number must contain digits only.")]
     [Display(Name = "Phone number")]
     public string? Phone { get; set; }
 

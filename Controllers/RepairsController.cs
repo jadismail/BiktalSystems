@@ -85,7 +85,18 @@ public sealed class RepairsController : Controller
             return View("Tickets", await BuildRepairTicketsPageAsync(model, openNewModal: true, cancellationToken));
         }
 
-        var phone = string.IsNullOrWhiteSpace(model.Phone) ? customer.Phone : model.Phone.Trim();
+        var phoneRaw = string.IsNullOrWhiteSpace(model.Phone) ? customer.Phone : model.Phone.Trim();
+        var phone = string.IsNullOrWhiteSpace(phoneRaw)
+            ? null
+            : new string(phoneRaw.Where(char.IsDigit).ToArray());
+        if (!string.IsNullOrWhiteSpace(model.Phone) && model.Phone.Any(c => !char.IsDigit(c)))
+        {
+            ModelState.AddModelError(
+                $"{nameof(RepairTicketsPageViewModel.Form)}.{nameof(NewRepairTicketFormModel.Phone)}",
+                "Phone number must contain digits only.");
+            return View("Tickets", await BuildRepairTicketsPageAsync(model, openNewModal: true, cancellationToken));
+        }
+
         var barcode = await AllocateRepairBarcodeAsync(cancellationToken);
         var ticketNumber = await AllocateRepairTicketNumberAsync(cancellationToken);
 
@@ -126,10 +137,15 @@ public sealed class RepairsController : Controller
             !new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(model.Email.Trim()))
             return Json(new { ok = false, error = "Enter a valid email address." });
 
+        var phoneInput = model.Phone?.Trim() ?? string.Empty;
+        var phone = string.IsNullOrEmpty(phoneInput) ? null : new string(phoneInput.Where(char.IsDigit).ToArray());
+        if (phoneInput.Length > 0 && (string.IsNullOrEmpty(phone) || phone.Length != phoneInput.Length))
+            return Json(new { ok = false, error = "Phone number must contain digits only." });
+
         var customer = new CrmCustomer
         {
             FullName = model.FullName.Trim(),
-            Phone = string.IsNullOrWhiteSpace(model.Phone) ? null : model.Phone.Trim(),
+            Phone = string.IsNullOrEmpty(phone) ? null : phone,
             Email = string.IsNullOrWhiteSpace(model.Email) ? null : model.Email.Trim(),
             Company = null,
             Notes = null,
@@ -520,7 +536,7 @@ public sealed class RepairsController : Controller
                 .Select(c => c.Phone)
                 .FirstOrDefaultAsync(cancellationToken);
             if (!string.IsNullOrWhiteSpace(phone))
-                form.Phone = phone;
+                form.Phone = new string(phone.Where(char.IsDigit).ToArray());
         }
 
         return new RepairTicketsPageViewModel

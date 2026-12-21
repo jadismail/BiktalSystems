@@ -32,6 +32,27 @@
     return tokens.every((t) => hay.includes(t));
   }
 
+  function digitsOnly(value) {
+    return String(value ?? "").replace(/\D+/g, "");
+  }
+
+  function bindDigitsOnly(el) {
+    if (!el) return;
+    el.addEventListener("input", () => {
+      const next = digitsOnly(el.value);
+      if (el.value !== next) el.value = next;
+    });
+    el.addEventListener("paste", (e) => {
+      e.preventDefault();
+      const text = (e.clipboardData || window.clipboardData)?.getData("text") || "";
+      const start = el.selectionStart ?? el.value.length;
+      const end = el.selectionEnd ?? el.value.length;
+      const next = digitsOnly(el.value.slice(0, start) + text + el.value.slice(end));
+      el.value = next;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+
   function setupCombo(options) {
     const input = options.input;
     const hidden = options.hidden;
@@ -190,6 +211,10 @@
     const addCustomerEmail = document.getElementById("bk-repair-new-cust-email");
     const addCustomerSave = document.getElementById("bk-repair-add-customer-save");
 
+    bindDigitsOnly(phoneEl);
+    bindDigitsOnly(addCustomerPhone);
+    if (phoneEl) phoneEl.value = digitsOnly(phoneEl.value);
+
     const combo = setupCombo({
       input,
       hidden,
@@ -216,7 +241,7 @@
       },
       onSelect: (item) => {
         input.classList.remove("is-invalid");
-        if (phoneEl && item?.phone != null) phoneEl.value = item.phone;
+        if (phoneEl && item?.phone != null) phoneEl.value = digitsOnly(item.phone);
       },
       onClear: () => {
         if (phoneEl) phoneEl.value = "";
@@ -282,7 +307,7 @@
       const token = form.querySelector('input[name="__RequestVerificationToken"]')?.value || "";
       const payload = new FormData();
       payload.set("FullName", fullName);
-      payload.set("Phone", (addCustomerPhone?.value || "").trim());
+      payload.set("Phone", digitsOnly(addCustomerPhone?.value || ""));
       payload.set("Email", (addCustomerEmail?.value || "").trim());
 
       if (addCustomerSave) addCustomerSave.disabled = true;
