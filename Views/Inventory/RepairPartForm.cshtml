@@ -1,0 +1,44 @@
+@model Biktal.WebMVC.Models.RepairPartFormModel
+@{
+    var isEdit = Model.ProductId is { } id && id != Guid.Empty;
+    ViewData["Title"] = isEdit ? "Edit repair part" : "Add repair part";
+    ViewData["Module"] = "Inventory";
+}
+
+<div class="container pb-5 pt-3" style="max-width: 760px;">
+    @await Component.InvokeAsync("ModuleNav")
+    <partial name="_ModuleHeader" />
+
+    <div class="bk-card p-4 p-lg-5">
+        <form asp-action="SaveRepairPart" method="post" novalidate id="bk-repair-part-form">
+            @Html.AntiForgeryToken()
+            <partial name="_RepairPartFormFields" model="Model" />
+
+            <div class="d-flex flex-wrap gap-2 mt-4">
+                <button type="submit" class="btn btn-primary fw-semibold">@(isEdit ? "Save changes" : "Add to inventory")</button>
+                @if (isEdit)
+                {
+                    <a asp-action="RepairPart" asp-route-id="@Model.ProductId" class="btn btn-outline-secondary">Cancel</a>
+                }
+                else
+                {
+                    <a asp-action="RepairParts" class="btn btn-outline-secondary">Cancel</a>
+                }
+            </div>
+        </form>
+    </div>
+</div>
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+    <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
+    <script src="~/js/repair-part-barcode.js" asp-append-version="true"></script>
+    <script>
+      document.addEventListener('DOMContentLoaded', function () {
+        window.BiktalRepairPartBarcode.initForm({
+          nextBarcodeUrl: '@Url.Action("NextRepairPartBarcode", "Inventory")',
+          storeName: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(ViewData["StoreDisplayName"] as string ?? ""))
+        });
+      });
+    </script>
+}

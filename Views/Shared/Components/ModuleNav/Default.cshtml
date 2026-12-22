@@ -206,6 +206,8 @@ else
             return true;
         if (string.Equals(linkAction, "UsedDevices", StringComparison.OrdinalIgnoreCase))
             return activeAction is "NewUsedDevice" or "EditUsedDevice" or "UsedDevice" or "SaveUsedDevice";
+        if (string.Equals(linkAction, "RepairParts", StringComparison.OrdinalIgnoreCase))
+            return activeAction is "NewRepairPart" or "EditRepairPart" or "RepairPart" or "SaveRepairPart";
         if (string.Equals(linkAction, "PurchaseOrders", StringComparison.OrdinalIgnoreCase))
             return string.Equals(activeAction, "PurchaseOrderDetail", StringComparison.OrdinalIgnoreCase);
         return false;
@@ -215,7 +217,8 @@ else
 
     private static bool IsProductAction(string? action) =>
         action is "Products" or "UsedDevices" or "NewUsedDevice" or "EditUsedDevice" or "UsedDevice"
-            or "SaveUsedDevice" or "Categories" or "Brands" or "Import";
+            or "SaveUsedDevice" or "RepairParts" or "NewRepairPart" or "EditRepairPart" or "RepairPart"
+            or "SaveRepairPart" or "Categories" or "Brands" or "Import";
 
     private static bool IsPurchaseAction(string? action) =>
         action is "PurchaseOrders" or "PurchaseOrderDetail" or "SupplierNotes" or "Suppliers";

@@ -124,6 +124,12 @@ public sealed class RepairTicketDetailViewModel
     public IReadOnlyList<DebitCustomerOptionViewModel> Customers { get; init; } =
         Array.Empty<DebitCustomerOptionViewModel>();
 
+    public IReadOnlyList<RepairPartOptionViewModel> RepairParts { get; init; } =
+        Array.Empty<RepairPartOptionViewModel>();
+
+    public IReadOnlyList<RepairTicketPartLineViewModel> SelectedParts { get; init; } =
+        Array.Empty<RepairTicketPartLineViewModel>();
+
     public bool IsPostedToAccounts { get; init; }
 
     public decimal AmountPaidTotal => AmountPaidCash + AmountPaidWhish + AmountPaidDebit;
@@ -137,4 +143,40 @@ public sealed class RepairTicketDetailViewModel
     public DateTimeOffset CreatedAtUtc { get; init; }
 
     public bool CanDelete { get; init; }
+
+    public bool PartsLocked => IsPostedToAccounts || Status == RepairTicketStatus.Delivered;
+}
+
+public sealed class RepairPartOptionViewModel
+{
+    public Guid Id { get; init; }
+
+    public string Name { get; init; } = string.Empty;
+
+    public string Sku { get; init; } = string.Empty;
+
+    public string? Barcode { get; init; }
+
+    public decimal Cost { get; init; }
+
+    public int Stock { get; init; }
+}
+
+public sealed class RepairTicketPartLineViewModel
+{
+    public Guid Id { get; init; }
+
+    public Guid? CatalogProductId { get; init; }
+
+    public string Sku { get; init; } = string.Empty;
+
+    public string ProductName { get; init; } = string.Empty;
+
+    public int Quantity { get; init; }
+
+    public decimal UnitCost { get; init; }
+
+    public decimal LineCost { get; init; }
+
+    public bool StockConsumed { get; init; }
 }

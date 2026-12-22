@@ -88,7 +88,13 @@
                                     }
                                 </td>
                                 <td class="text-end">
-                                    @if (row.ProductCount > 0)
+                                    @if (Biktal.WebMVC.Models.RepairPartsCatalog.IsRepairPartsCategory(row.Name))
+                                    {
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" disabled title="Repair Parts is required for repair tickets.">
+                                            <i class="bi bi-trash3" aria-hidden="true"></i>
+                                        </button>
+                                    }
+                                    else if (row.ProductCount > 0)
                                     {
                                         <button type="button" class="btn btn-sm btn-outline-secondary" disabled title="Reassign products to another category first.">
                                             <i class="bi bi-trash3" aria-hidden="true"></i>

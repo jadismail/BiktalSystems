@@ -22,6 +22,7 @@ public sealed class InventoryController : Controller
     private readonly CatalogProductExcelImportService _productImport;
     private readonly UsedDeviceStore _usedDevices;
     private readonly UsedDeviceCatalogSyncService _usedDeviceCatalog;
+    private readonly RepairTicketPartsService _repairParts;
     private readonly SupplierNoteStore _supplierNotes;
 
     public InventoryController(
@@ -31,6 +32,7 @@ public sealed class InventoryController : Controller
         CatalogProductExcelImportService productImport,
         UsedDeviceStore usedDevices,
         UsedDeviceCatalogSyncService usedDeviceCatalog,
+        RepairTicketPartsService repairParts,
         SupplierNoteStore supplierNotes)
     {
         _db = db;
@@ -39,6 +41,7 @@ public sealed class InventoryController : Controller
         _productImport = productImport;
         _usedDevices = usedDevices;
         _usedDeviceCatalog = usedDeviceCatalog;
+        _repairParts = repairParts;
         _supplierNotes = supplierNotes;
     }
 
@@ -578,6 +581,12 @@ public sealed class InventoryController : Controller
         var productCount = await _db.CatalogProducts.CountAsync(
             p => p.Category.ToUpper() == category.Name.ToUpperInvariant(),
             cancellationToken);
+
+        if (RepairPartsCatalog.IsRepairPartsCategory(category.Name))
+        {
+            TempData["CategoryError"] = "Repair Parts is required for repair tickets and cannot be deleted.";
+            return RedirectToAction(nameof(Categories));
+        }
 
         if (productCount > 0)
         {
@@ -2370,42 +2379,281 @@ public sealed class InventoryController : Controller
         };
     }
 
-    public async Task<IActionResult> UsedDevices(CancellationToken cancellationToken)
+    public async Task<IActionResult> RepairParts(bool add, CancellationToken cancellationToken)
     {
-        ViewData["Title"] = "Used devices";
+        ViewData["Title"] = "Repair parts";
         ViewData["Module"] = "Inventory";
+        ViewData["StoreDisplayName"] = await LoadStoreDisplayNameAsync(cancellationToken);
 
-        await _usedDeviceCatalog.SyncAllAsync(cancellationToken);
+        await _repairParts.EnsureReadyAsync(cancellationToken);
 
-        var devices = await _usedDevices.GetAllAsync(cancellationToken);
-        var inStock = devices.Where(d => d.Status == UsedDeviceStatus.InStock).ToList();
-        var soldCount = devices.Count(d => d.Status == UsedDeviceStatus.Sold);
-        var activeCount = devices.Count(d => d.Status != UsedDeviceStatus.Sold);
-
-        return View(new UsedDevicesPageViewModel
-        {
-            Devices = devices.Select(ToUsedDeviceRow).ToList(),
-            InStockCount = inStock.Count,
-            SoldCount = soldCount,
-            ActiveCount = activeCount,
-            InStockRetailValue = inStock.Sum(d => d.Price)
-        });
+        return View(await BuildRepairPartsPageViewModelAsync(null, add, cancellationToken));
     }
 
     [HttpGet]
-    public async Task<IActionResult> NewUsedDevice(CancellationToken cancellationToken)
+    public IActionResult NewRepairPart()
     {
-        ViewData["Title"] = "Add used device";
+        return RedirectToAction(nameof(RepairParts), new { add = true });
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> EditRepairPart(Guid id, CancellationToken cancellationToken)
+    {
+        var product = await LoadRepairPartProductAsync(id, cancellationToken);
+        if (product is null)
+        {
+            TempData["RepairPartError"] = "Repair part not found.";
+            return RedirectToAction(nameof(RepairParts));
+        }
+
+        ViewData["Title"] = "Edit repair part";
         ViewData["Module"] = "Inventory";
-        ViewData["ModuleSubtitle"] = "Capture condition, history, and print a barcode label.";
+        ViewData["ModuleSubtitle"] = "Update this Repair Parts item or reprint the barcode label.";
         ViewData["StoreDisplayName"] = await LoadStoreDisplayNameAsync(cancellationToken);
 
-        var form = new UsedDeviceFormModel
+        return View("RepairPartForm", ToRepairPartForm(product, await LoadOrderedBrandsAsync(cancellationToken)));
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> RepairPart(Guid id, CancellationToken cancellationToken)
+    {
+        var product = await LoadRepairPartProductAsync(id, cancellationToken);
+        if (product is null)
+            return NotFound();
+
+        ViewData["Title"] = product.Name;
+        ViewData["Module"] = "Inventory";
+        ViewData["ModuleSubtitle"] = "Repair part detail and barcode label.";
+        ViewData["PrintBarcode"] = string.Equals(Request.Query["printBarcode"], "1", StringComparison.Ordinal);
+        ViewData["StoreDisplayName"] = await LoadStoreDisplayNameAsync(cancellationToken);
+
+        return View(ToRepairPartDetail(product));
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> NextRepairPartBarcode(CancellationToken cancellationToken)
+    {
+        var barcode = await AllocateRepairPartBarcodeAsync(cancellationToken);
+        return Json(new { barcode });
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> SaveRepairPart(RepairPartFormModel model, CancellationToken cancellationToken)
+    {
+        var isEdit = model.ProductId is { } editId && editId != Guid.Empty;
+        ViewData["Title"] = isEdit ? "Edit repair part" : "Add repair part";
+        ViewData["Module"] = "Inventory";
+        ViewData["ModuleSubtitle"] = isEdit
+            ? "Update this Repair Parts item or reprint the barcode label."
+            : "Add a Repair Parts catalog item and print a barcode label.";
+        ViewData["StoreDisplayName"] = await LoadStoreDisplayNameAsync(cancellationToken);
+
+        await _repairParts.EnsureReadyAsync(cancellationToken);
+        model.BrandOptions = await LoadOrderedBrandsAsync(cancellationToken);
+        model.Barcode = (model.Barcode ?? string.Empty).Trim().ToUpperInvariant();
+        model.Name = (model.Name ?? string.Empty).Trim();
+        model.Sku = (model.Sku ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(model.Sku) && !string.IsNullOrWhiteSpace(model.Barcode))
+            model.Sku = model.Barcode;
+
+        if (model.BrandId is { } postedBrand && postedBrand != Guid.Empty &&
+            !await _db.CatalogBrands.AnyAsync(b => b.Id == postedBrand, cancellationToken))
         {
-            Barcode = await AllocateUsedDeviceBarcodeAsync(cancellationToken),
-            BrandOptions = await LoadUsedDeviceBrandOptionsAsync(cancellationToken)
-        };
-        return View("UsedDeviceForm", form);
+            ModelState.AddModelError(nameof(model.BrandId), "Select a brand from the list only.");
+        }
+
+        if (string.IsNullOrWhiteSpace(model.Sku))
+        {
+            ModelState.AddModelError(nameof(model.Sku), "SKU is required.");
+        }
+        else if (await _db.CatalogProducts.AnyAsync(
+                     p => p.Sku.ToUpper() == model.Sku.ToUpperInvariant()
+                          && (!isEdit || p.Id != model.ProductId),
+                     cancellationToken))
+        {
+            ModelState.AddModelError(nameof(model.Sku), "That SKU is already in use. Choose another SKU.");
+        }
+
+        if (string.IsNullOrWhiteSpace(model.Barcode))
+        {
+            ModelState.AddModelError(nameof(model.Barcode), "Generate a barcode before saving.");
+        }
+        else if (await _db.CatalogProducts.AnyAsync(
+                     p => p.Barcode != null
+                          && p.Barcode.ToUpper() == model.Barcode
+                          && (!isEdit || p.Id != model.ProductId),
+                     cancellationToken)
+                 || await _usedDevices.BarcodeExistsAsync(model.Barcode, null, cancellationToken))
+        {
+            ModelState.AddModelError(nameof(model.Barcode), "That barcode is already assigned. Generate a new one.");
+        }
+
+        if (!ModelState.IsValid)
+        {
+            if (string.IsNullOrWhiteSpace(model.Barcode))
+                model.Barcode = await AllocateRepairPartBarcodeAsync(cancellationToken);
+
+            if (!isEdit)
+            {
+                ViewData["Title"] = "Repair parts";
+                ViewData["Module"] = "Inventory";
+                ViewData["ModuleSubtitle"] = null;
+                return View("RepairParts", await BuildRepairPartsPageViewModelAsync(model, true, cancellationToken));
+            }
+
+            return View("RepairPartForm", model);
+        }
+
+        CatalogProduct product;
+        var previousStock = 0;
+        if (isEdit)
+        {
+            var existing = await _db.CatalogProducts.FirstOrDefaultAsync(p => p.Id == model.ProductId, cancellationToken);
+            if (existing is null || !RepairPartsCatalog.IsRepairPartsCategory(existing.Category))
+            {
+                TempData["RepairPartError"] = "Repair part not found.";
+                return RedirectToAction(nameof(RepairParts));
+            }
+
+            product = existing;
+            previousStock = product.StockQuantity;
+            product.ModifiedAtUtc = DateTimeOffset.UtcNow;
+        }
+        else
+        {
+            product = new CatalogProduct
+            {
+                Id = Guid.NewGuid(),
+                CreatedAtUtc = DateTimeOffset.UtcNow,
+                StockQuantity = 0
+            };
+            _db.CatalogProducts.Add(product);
+        }
+
+        product.Name = model.Name;
+        product.Sku = model.Sku;
+        product.Barcode = model.Barcode;
+        product.BrandId = model.BrandId is { } brandId && brandId != Guid.Empty ? brandId : null;
+        product.Category = RepairPartsCatalog.CategoryName;
+        product.Cost = decimal.Round(model.Cost, 2, MidpointRounding.AwayFromZero);
+        product.Price = decimal.Round(model.Price, 2, MidpointRounding.AwayFromZero);
+
+        await _db.SaveChangesAsync(cancellationToken);
+
+        if (model.StockQuantity != previousStock)
+        {
+            var adj = await _ledger.RecordAdjustmentWithRetryAsync(
+                product.Id,
+                previousStock,
+                model.StockQuantity,
+                isEdit ? "Repair part stock adjustment" : "Opening stock on repair part create",
+                cancellationToken);
+            if (!adj.Success)
+            {
+                TempData["RepairPartError"] =
+                    $"“{product.Name}” was saved, but stock could not be posted: {adj.Error}";
+                return RedirectToAction(nameof(RepairPart), new { id = product.Id });
+            }
+        }
+
+        TempData["RepairPartMessage"] = isEdit
+            ? $"“{product.Name}” was updated."
+            : $"“{product.Name}” was added to Repair Parts.";
+
+        if (isEdit)
+            return RedirectToAction(nameof(RepairPart), new { id = product.Id });
+
+        return RedirectToAction(nameof(RepairPart), new { id = product.Id, printBarcode = "1" });
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> DeleteRepairPart(Guid id, CancellationToken cancellationToken)
+    {
+        var product = await LoadRepairPartProductAsync(id, cancellationToken);
+        if (product is null)
+        {
+            TempData["RepairPartError"] = "Repair part not found.";
+            return RedirectToAction(nameof(RepairParts));
+        }
+
+        var openPoLines = await _db.PurchaseOrderLines
+            .CountAsync(
+                l => l.CatalogProductId == id
+                     && (l.PurchaseOrder.Status == PurchaseOrderStatus.Draft
+                         || l.PurchaseOrder.Status == PurchaseOrderStatus.Open),
+                cancellationToken);
+        if (openPoLines > 0)
+        {
+            TempData["RepairPartError"] =
+                $"Cannot delete “{product.Name}” — it appears on {openPoLines} draft/open purchase order line(s).";
+            return RedirectToAction(nameof(RepairPart), new { id });
+        }
+
+        if (product.StockQuantity != 0)
+        {
+            var writeOff = await _ledger.RecordWithRetryAsync(new InventoryMovementCommand
+            {
+                Type = InventoryMovementType.Damage,
+                CatalogProductId = product.Id,
+                Quantity = Math.Abs(product.StockQuantity),
+                Notes = "Write-off before repair part delete"
+            }, cancellationToken);
+
+            if (!writeOff.Success)
+            {
+                TempData["RepairPartError"] =
+                    $"Cannot delete “{product.Name}” — stock write-off failed: {writeOff.Error}";
+                return RedirectToAction(nameof(RepairPart), new { id });
+            }
+
+            product = await _db.CatalogProducts.FirstOrDefaultAsync(p => p.Id == id, cancellationToken);
+            if (product is null)
+            {
+                TempData["RepairPartMessage"] = "Repair part was already removed.";
+                return RedirectToAction(nameof(RepairParts));
+            }
+        }
+
+        var tracked = await _db.CatalogProducts.FirstOrDefaultAsync(p => p.Id == id, cancellationToken);
+        if (tracked is null)
+        {
+            TempData["RepairPartMessage"] = "Repair part was already removed.";
+            return RedirectToAction(nameof(RepairParts));
+        }
+
+        var movements = await _db.InventoryMovements
+            .Where(m => m.CatalogProductId == id)
+            .ToListAsync(cancellationToken);
+
+        foreach (var movement in movements)
+        {
+            movement.ProductSku ??= tracked.Sku;
+            movement.ProductName ??= tracked.Name;
+            movement.CatalogProductId = null;
+        }
+
+        _db.CatalogProducts.Remove(tracked);
+        await _db.SaveChangesAsync(cancellationToken);
+
+        TempData["RepairPartMessage"] = $"“{tracked.Name}” was removed from Repair Parts.";
+        return RedirectToAction(nameof(RepairParts));
+    }
+
+    public async Task<IActionResult> UsedDevices(bool add, CancellationToken cancellationToken)
+    {
+        ViewData["Title"] = "Used devices";
+        ViewData["Module"] = "Inventory";
+        ViewData["StoreDisplayName"] = await LoadStoreDisplayNameAsync(cancellationToken);
+
+        return View(await BuildUsedDevicesPageViewModelAsync(null, add, cancellationToken));
+    }
+
+    [HttpGet]
+    public IActionResult NewUsedDevice()
+    {
+        return RedirectToAction(nameof(UsedDevices), new { add = true });
     }
 
     [HttpGet]
@@ -2515,6 +2763,15 @@ public sealed class InventoryController : Controller
         {
             if (string.IsNullOrWhiteSpace(model.Barcode))
                 model.Barcode = await AllocateUsedDeviceBarcodeAsync(cancellationToken);
+
+            if (!isEdit)
+            {
+                ViewData["Title"] = "Used devices";
+                ViewData["Module"] = "Inventory";
+                ViewData["ModuleSubtitle"] = null;
+                return View("UsedDevices", await BuildUsedDevicesPageViewModelAsync(model, true, cancellationToken));
+            }
+
             return View("UsedDeviceForm", model);
         }
 
@@ -2569,6 +2826,39 @@ public sealed class InventoryController : Controller
         await _usedDevices.DeleteAsync(id, cancellationToken);
         TempData["UsedDeviceMessage"] = $"“{device.Name}” was removed from used inventory.";
         return RedirectToAction(nameof(UsedDevices));
+    }
+
+    private async Task<UsedDevicesPageViewModel> BuildUsedDevicesPageViewModelAsync(
+        UsedDeviceFormModel? newDevice,
+        bool openAddUsedDeviceModal,
+        CancellationToken cancellationToken)
+    {
+        await _usedDeviceCatalog.SyncAllAsync(cancellationToken);
+
+        var devices = await _usedDevices.GetAllAsync(cancellationToken);
+        var inStock = devices.Where(d => d.Status == UsedDeviceStatus.InStock).ToList();
+        var soldCount = devices.Count(d => d.Status == UsedDeviceStatus.Sold);
+        var activeCount = devices.Count(d => d.Status != UsedDeviceStatus.Sold);
+        var brandOptions = await LoadUsedDeviceBrandOptionsAsync(cancellationToken);
+
+        newDevice ??= new UsedDeviceFormModel
+        {
+            Barcode = await AllocateUsedDeviceBarcodeAsync(cancellationToken)
+        };
+        newDevice.BrandOptions = brandOptions;
+        if (string.IsNullOrWhiteSpace(newDevice.Barcode))
+            newDevice.Barcode = await AllocateUsedDeviceBarcodeAsync(cancellationToken);
+
+        return new UsedDevicesPageViewModel
+        {
+            Devices = devices.Select(ToUsedDeviceRow).ToList(),
+            InStockCount = inStock.Count,
+            SoldCount = soldCount,
+            ActiveCount = activeCount,
+            InStockRetailValue = inStock.Sum(d => d.Price),
+            NewDevice = newDevice,
+            OpenAddUsedDeviceModal = openAddUsedDeviceModal
+        };
     }
 
     private static UsedDeviceRowViewModel ToUsedDeviceRow(UsedDeviceRecord d) => new()
@@ -2712,6 +3002,120 @@ public sealed class InventoryController : Controller
                 | bytes[4];
         // Compact Code128-friendly value, e.g. UD4829173056
         return $"UD{(n % 10_000_000_000UL):D10}";
+    }
+
+    private async Task<RepairPartsPageViewModel> BuildRepairPartsPageViewModelAsync(
+        RepairPartFormModel? newPart,
+        bool openAddRepairPartModal,
+        CancellationToken cancellationToken)
+    {
+        var parts = await LoadRepairPartProductsAsync(cancellationToken);
+        var inStock = parts.Where(p => p.StockQuantity > 0).ToList();
+        var outOfStockCount = parts.Count(p => p.StockQuantity <= 0);
+        var brandOptions = await LoadOrderedBrandsAsync(cancellationToken);
+
+        newPart ??= new RepairPartFormModel();
+        newPart.BrandOptions = brandOptions;
+        if (string.IsNullOrWhiteSpace(newPart.Barcode))
+            newPart.Barcode = await AllocateRepairPartBarcodeAsync(cancellationToken);
+        if (string.IsNullOrWhiteSpace(newPart.Sku) && !string.IsNullOrWhiteSpace(newPart.Barcode))
+            newPart.Sku = newPart.Barcode;
+
+        return new RepairPartsPageViewModel
+        {
+            Parts = parts.Select(ToRepairPartRow).ToList(),
+            InStockCount = inStock.Count,
+            OutOfStockCount = outOfStockCount,
+            ActiveCount = inStock.Count,
+            InStockRetailValue = inStock.Sum(p => p.Price * p.StockQuantity),
+            NewPart = newPart,
+            OpenAddRepairPartModal = openAddRepairPartModal
+        };
+    }
+
+    private async Task<List<CatalogProduct>> LoadRepairPartProductsAsync(CancellationToken cancellationToken) =>
+        await _db.CatalogProducts
+            .AsNoTracking()
+            .Include(p => p.Brand)
+            .Where(p => p.Category.ToUpper() == RepairPartsCatalog.CategoryName.ToUpperInvariant())
+            .OrderBy(p => p.Name)
+            .ToListAsync(cancellationToken);
+
+    private async Task<CatalogProduct?> LoadRepairPartProductAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var product = await _db.CatalogProducts
+            .AsNoTracking()
+            .Include(p => p.Brand)
+            .FirstOrDefaultAsync(p => p.Id == id, cancellationToken);
+        if (product is null || !RepairPartsCatalog.IsRepairPartsCategory(product.Category))
+            return null;
+        return product;
+    }
+
+    private static RepairPartRowViewModel ToRepairPartRow(CatalogProduct p) => new()
+    {
+        Id = p.Id,
+        Name = p.Name,
+        Brand = p.Brand?.Name,
+        Sku = p.Sku,
+        Barcode = p.Barcode,
+        Cost = p.Cost,
+        Price = p.Price,
+        StockQuantity = p.StockQuantity
+    };
+
+    private static RepairPartDetailViewModel ToRepairPartDetail(CatalogProduct p) => new()
+    {
+        Id = p.Id,
+        Name = p.Name,
+        Brand = p.Brand?.Name,
+        Sku = p.Sku,
+        Barcode = p.Barcode ?? string.Empty,
+        Cost = p.Cost,
+        Price = p.Price,
+        StockQuantity = p.StockQuantity
+    };
+
+    private static RepairPartFormModel ToRepairPartForm(CatalogProduct p, IReadOnlyList<CatalogBrand> brandOptions) => new()
+    {
+        ProductId = p.Id,
+        Name = p.Name,
+        BrandId = p.BrandId,
+        Sku = p.Sku,
+        Barcode = p.Barcode ?? string.Empty,
+        Cost = p.Cost,
+        Price = p.Price,
+        StockQuantity = p.StockQuantity,
+        BrandOptions = brandOptions
+    };
+
+    private async Task<string> AllocateRepairPartBarcodeAsync(CancellationToken cancellationToken)
+    {
+        for (var attempt = 0; attempt < 12; attempt++)
+        {
+            var candidate = GenerateRepairPartBarcode();
+            if (await _usedDevices.BarcodeExistsAsync(candidate, null, cancellationToken))
+                continue;
+            if (await _db.CatalogProducts.AsNoTracking().AnyAsync(
+                    p => p.Barcode != null && p.Barcode.ToUpper() == candidate,
+                    cancellationToken))
+                continue;
+            return candidate;
+        }
+
+        throw new InvalidOperationException("Could not allocate a unique repair-part barcode.");
+    }
+
+    private static string GenerateRepairPartBarcode()
+    {
+        Span<byte> bytes = stackalloc byte[5];
+        RandomNumberGenerator.Fill(bytes);
+        var n = ((ulong)bytes[0] << 32)
+                | ((ulong)bytes[1] << 24)
+                | ((ulong)bytes[2] << 16)
+                | ((ulong)bytes[3] << 8)
+                | bytes[4];
+        return $"RP{(n % 10_000_000_000UL):D10}";
     }
 
 }

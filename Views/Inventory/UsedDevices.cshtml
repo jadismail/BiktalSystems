@@ -64,9 +64,13 @@
                 }
             </div>
         </div>
-        <a asp-action="NewUsedDevice" class="btn btn-primary fw-semibold px-4">
+        <button type="button"
+                class="btn btn-primary fw-semibold px-4"
+                data-bs-toggle="modal"
+                data-bs-target="#bk-add-used-device-modal"
+                id="bk-open-add-used-device">
             <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Add used device
-        </a>
+        </button>
     </div>
 
     @if (Model.Devices.Count > 0)
@@ -193,7 +197,74 @@
     </div>
 </div>
 
+<div class="modal fade" id="bk-add-used-device-modal" tabindex="-1" aria-labelledby="bk-add-used-device-modal-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow-lg">
+            <div class="modal-header border-0 pb-0">
+                <div>
+                    <h2 class="modal-title h5 fw-bold" id="bk-add-used-device-modal-title">Add used device</h2>
+                    <p class="small text-muted mb-0 fw-semibold">Capture condition, history, and print a barcode label.</p>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body pt-3">
+                <form asp-action="SaveUsedDevice" method="post" novalidate id="bk-used-device-form">
+                    @Html.AntiForgeryToken()
+                    <partial name="_UsedDeviceFormFields" model="Model.NewDevice" />
+                </form>
+            </div>
+            <div class="modal-footer border-0 pt-0">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" form="bk-used-device-form" class="btn btn-primary fw-semibold px-4">
+                    <i class="bi bi-check2 me-1" aria-hidden="true"></i>Add to inventory
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
 @section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+    <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
+    <script src="~/js/used-device-barcode.js" asp-append-version="true"></script>
+    <script>
+      document.addEventListener('DOMContentLoaded', function () {
+        window.BiktalUsedDeviceBarcode.initForm({
+          nextBarcodeUrl: '@Url.Action("NextUsedDeviceBarcode", "Inventory")',
+          storeName: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(ViewData["StoreDisplayName"] as string ?? ""))
+        });
+
+        var kind = document.getElementById('bk-used-kind');
+        function syncPhoneFields() {
+          var isPhone = kind && String(kind.value) === 'Phone';
+          document.querySelectorAll('.bk-used-phone-field').forEach(function (el) {
+            el.classList.toggle('opacity-75', !isPhone);
+          });
+        }
+        if (kind) {
+          kind.addEventListener('change', syncPhoneFields);
+          syncPhoneFields();
+        }
+
+        var modalEl = document.getElementById('bk-add-used-device-modal');
+        if (modalEl) {
+          modalEl.addEventListener('shown.bs.modal', function () {
+            var barcode = document.getElementById('bk-used-barcode');
+            if (barcode) barcode.dispatchEvent(new Event('input', { bubbles: true }));
+            var name = document.getElementById('bk-used-name');
+            if (name) name.focus();
+          });
+        }
+        @if (Model.OpenAddUsedDeviceModal)
+        {
+            <text>
+        if (modalEl && window.bootstrap && bootstrap.Modal) {
+          bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        }
+            </text>
+        }
+      });
+    </script>
     @if (Model.Devices.Count > 0)
     {
         <script src="~/js/used-devices-filter.js" asp-append-version="true"></script>

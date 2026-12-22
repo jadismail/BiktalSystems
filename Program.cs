@@ -56,6 +56,7 @@ builder.Services.AddHostedService<WeeklyBackupHostedService>();
 builder.Services.AddScoped<CancelledRepairCleanupService>();
 builder.Services.AddHostedService<CancelledRepairCleanupHostedService>();
 builder.Services.AddScoped<RepairTicketPaymentExtrasStore>();
+builder.Services.AddScoped<RepairTicketPartsService>();
 builder.Services.AddScoped<RepairDeliveryOrchestrator>();
 builder.Services.AddSingleton<Biktal.WebMVC.Services.WhishVoucherPriceStore>();
 builder.Services.AddSingleton<Biktal.WebMVC.Services.WhishAirtimePriceStore>();
@@ -140,6 +141,8 @@ using (var scope = app.Services.CreateScope())
         await db.Database.MigrateAsync();
         await services.GetRequiredService<RepairTicketPaymentExtrasStore>()
             .EnsureSchemaAsync();
+        await services.GetRequiredService<RepairTicketPartsService>()
+            .EnsureReadyAsync();
 
         async Task RunSeedAsync(string name, Func<Task> seed)
         {

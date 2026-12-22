@@ -61,6 +61,10 @@ public sealed class UsedDevicesPageViewModel
     public int ActiveCount { get; init; }
 
     public decimal InStockRetailValue { get; init; }
+
+    public UsedDeviceFormModel NewDevice { get; init; } = new();
+
+    public bool OpenAddUsedDeviceModal { get; init; }
 }
 
 public sealed class UsedDeviceFormModel : IValidatableObject

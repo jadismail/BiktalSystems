@@ -198,17 +198,9 @@
                                 </div>
                             </div>
                             <div class="bk-repair-pricing-field">
-                                <label for="repair-parts-cost" class="form-label small fw-bold">Parts cost</label>
-                                <div class="input-group">
-                                    <span class="input-group-text">$</span>
-                                    <input type="text"
-                                           class="form-control font-monospace"
-                                           id="repair-parts-cost"
-                                           name="partsCost"
-                                           inputmode="decimal"
-                                           placeholder="0.00"
-                                           value="@(Model.PartsCost?.ToString("0.00", CultureInfo.InvariantCulture) ?? "")"
-                                           autocomplete="off" />
+                                <div class="form-label small fw-bold">Parts cost</div>
+                                <div class="bk-repair-parts-cost font-monospace" id="repair-parts-cost">
+                                    @(Model.PartsCost?.ToString("C", money) ?? "—")
                                 </div>
                             </div>
                             <div class="bk-repair-pricing-action">
@@ -240,6 +232,87 @@
                 </div>
             }
         </div>
+
+        <section class="bk-repair-parts mb-4" aria-label="Repair parts">
+            <div class="bk-repair-parts-head">
+                <h2 class="bk-repair-section-title mb-0">Repair parts</h2>
+                <span class="bk-repair-parts-total font-monospace">@(Model.PartsCost?.ToString("C", money) ?? "$0.00")</span>
+            </div>
+            @if (!Model.PartsLocked)
+            {
+                <label class="form-label small fw-bold" for="bk-repair-part-search">Add from inventory</label>
+                <div class="bk-combo" id="bk-repair-part-combo">
+                    <div class="bk-combo-field">
+                        <i class="bi bi-search bk-combo-icon" aria-hidden="true"></i>
+                        <input type="text"
+                               id="bk-repair-part-search"
+                               class="form-control bk-combo-input"
+                               autocomplete="off"
+                               placeholder="Search Repair Parts by name, SKU, or barcode…"
+                               aria-autocomplete="list"
+                               aria-controls="bk-repair-part-dd"
+                               aria-expanded="false" />
+                    </div>
+                    <div class="bk-combo-dd d-none" id="bk-repair-part-dd" role="listbox"></div>
+                </div>
+                <p class="form-text small mb-0 mt-1">Only items in the <strong>Repair Parts</strong> category can be added. Parts cost uses inventory cost and stock is updated when a part is added or removed.</p>
+            }
+            else
+            {
+                <p class="form-text small mb-2">Parts are locked on this ticket.</p>
+            }
+
+            @if (Model.SelectedParts.Count == 0)
+            {
+                <p class="bk-repair-parts-empty mb-0">No repair parts added yet.</p>
+            }
+            else
+            {
+                <div class="bk-repair-parts-list">
+                    @foreach (var part in Model.SelectedParts)
+                    {
+                        <div class="bk-repair-parts-line">
+                            <div class="bk-repair-parts-line-main">
+                                <div class="fw-semibold">@part.ProductName</div>
+                                <div class="small text-muted font-monospace">@part.Sku · @part.UnitCost.ToString("C", money) each</div>
+                            </div>
+                            <div class="bk-repair-parts-line-qty">
+                                @if (!Model.PartsLocked)
+                                {
+                                    <button type="button"
+                                            class="btn btn-outline-secondary btn-sm"
+                                            data-repair-part-qty
+                                            data-line-id="@part.Id"
+                                            data-quantity="@(part.Quantity - 1)"
+                                            aria-label="Decrease quantity">−</button>
+                                }
+                                <span class="font-monospace fw-bold">@part.Quantity</span>
+                                @if (!Model.PartsLocked)
+                                {
+                                    <button type="button"
+                                            class="btn btn-outline-secondary btn-sm"
+                                            data-repair-part-qty
+                                            data-line-id="@part.Id"
+                                            data-quantity="@(part.Quantity + 1)"
+                                            aria-label="Increase quantity">+</button>
+                                }
+                            </div>
+                            <div class="bk-repair-parts-line-cost font-monospace">@part.LineCost.ToString("C", money)</div>
+                            @if (!Model.PartsLocked)
+                            {
+                                <button type="button"
+                                        class="btn btn-outline-danger btn-sm"
+                                        data-repair-part-remove
+                                        data-line-id="@part.Id"
+                                        aria-label="Remove @part.ProductName">
+                                    <i class="bi bi-x-lg" aria-hidden="true"></i>
+                                </button>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+        </section>
 
         <section class="bk-repair-info mb-4" aria-label="Device and customer">
             <div>
@@ -376,11 +449,40 @@
 </div>
 
 @{
+    var jsonCamel = new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase };
     var customerJson = System.Text.Json.JsonSerializer.Serialize(
         Model.Customers.Select(c => new { id = c.Id, name = c.Name, phone = c.Phone, email = c.Email, label = c.Label }),
-        new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase });
+        jsonCamel);
+    var repairPartsJson = System.Text.Json.JsonSerializer.Serialize(
+        Model.RepairParts.Select(p => new { id = p.Id, name = p.Name, sku = p.Sku, barcode = p.Barcode, cost = p.Cost, stock = p.Stock }),
+        jsonCamel);
+    var selectedPartIdsJson = System.Text.Json.JsonSerializer.Serialize(
+        Model.SelectedParts.Where(p => p.CatalogProductId is not null).Select(p => p.CatalogProductId),
+        jsonCamel);
 }
 <script type="application/json" id="bk-repair-customers-json">@Html.Raw(customerJson)</script>
+<script type="application/json" id="bk-repair-parts-json">@Html.Raw(repairPartsJson)</script>
+<script type="application/json" id="bk-repair-selected-parts-json">@Html.Raw(selectedPartIdsJson)</script>
+
+@if (!Model.PartsLocked)
+{
+    <form asp-action="AddRepairPart" method="post" id="bk-repair-add-part-form" class="d-none">
+        @Html.AntiForgeryToken()
+        <input type="hidden" name="id" value="@Model.Id" />
+        <input type="hidden" name="catalogProductId" id="bk-repair-add-part-id" value="" />
+    </form>
+    <form asp-action="UpdateRepairPartQuantity" method="post" id="bk-repair-part-qty-form" class="d-none">
+        @Html.AntiForgeryToken()
+        <input type="hidden" name="id" value="@Model.Id" />
+        <input type="hidden" name="lineId" id="bk-repair-part-qty-line" value="" />
+        <input type="hidden" name="quantity" id="bk-repair-part-qty-value" value="" />
+    </form>
+    <form asp-action="RemoveRepairPart" method="post" id="bk-repair-remove-part-form" class="d-none">
+        @Html.AntiForgeryToken()
+        <input type="hidden" name="id" value="@Model.Id" />
+        <input type="hidden" name="lineId" id="bk-repair-remove-part-line" value="" />
+    </form>
+}
 
 <div class="modal fade" id="bk-repair-add-customer-modal" tabindex="-1" aria-labelledby="bk-repair-add-customer-modal-title" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
@@ -418,6 +520,12 @@
 
 @section Scripts {
     <script src="~/js/repair-payment.js" asp-append-version="true"></script>
+    <script src="~/js/repair-parts.js" asp-append-version="true"></script>
+    <script>
+      document.addEventListener('DOMContentLoaded', function () {
+        window.BiktalRepairParts?.init();
+      });
+    </script>
     <script>
       document.addEventListener('DOMContentLoaded', function () {
         window.BiktalRepairPayment?.init({

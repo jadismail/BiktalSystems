@@ -12,13 +12,16 @@ public sealed class CancelledRepairCleanupService
     public static readonly TimeSpan Retention = TimeSpan.FromDays(7);
 
     private readonly ApplicationDbContext _db;
+    private readonly RepairTicketPartsService _repairParts;
     private readonly ILogger<CancelledRepairCleanupService> _logger;
 
     public CancelledRepairCleanupService(
         ApplicationDbContext db,
+        RepairTicketPartsService repairParts,
         ILogger<CancelledRepairCleanupService> logger)
     {
         _db = db;
+        _repairParts = repairParts;
         _logger = logger;
     }
 
@@ -46,6 +49,29 @@ public sealed class CancelledRepairCleanupService
 
             if (cancelledAt <= cutoff)
                 expired.Add(ticket);
+        }
+
+        if (expired.Count == 0)
+        {
+            if (stamped)
+                await _db.SaveChangesAsync(cancellationToken);
+            return 0;
+        }
+
+        foreach (var ticket in expired.ToList())
+        {
+            var restored = await _repairParts.RestoreConsumedStockAsync(
+                ticket.Id,
+                $"Cancelled repair {ticket.TicketNumber} expired",
+                cancellationToken);
+            if (!restored.Success)
+            {
+                _logger.LogWarning(
+                    "Skipped purge of cancelled repair {TicketNumber}: {Error}",
+                    ticket.TicketNumber,
+                    restored.Message);
+                expired.Remove(ticket);
+            }
         }
 
         if (expired.Count == 0)

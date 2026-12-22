@@ -5,6 +5,8 @@
     ViewData["Title"] = "Products";
     ViewData["Module"] = "Inventory";
     var money = CultureInfo.GetCultureInfo("en-US");
+    var inStockCount = Model.Products.Count(p => p.StockQuantity > 0);
+    var outOfStockCount = Model.Products.Count - inStockCount;
 }
 
 <div class="container pb-5 pt-3 bk-products-page">
@@ -31,8 +33,11 @@
         <div class="flex-grow-1 min-w-0">
             <div class="d-flex flex-wrap align-items-center gap-2 gap-md-3">
                 <p class="small text-muted mb-0 fw-semibold">
-                    <span id="bk-products-count-meta" data-total="@Model.Products.Count">
-                        <strong>@Model.Products.Count</strong> @(Model.Products.Count == 1 ? "product" : "products")
+                    <span id="bk-products-count-meta"
+                          data-active="@inStockCount"
+                          data-sold="@outOfStockCount"
+                          data-total="@Model.Products.Count">
+                        <strong>@inStockCount</strong> in stock
                     </span>
                 </p>
                 @if (Model.Products.Count > 0)
@@ -114,6 +119,14 @@
                            maxlength="200" />
                     <button type="button" class="btn btn-outline-secondary fw-semibold px-3 d-none" id="bk-products-search-clear" aria-label="Clear filter">Clear</button>
                 </div>
+                <button type="button"
+                        class="bk-used-sold-toggle"
+                        id="bk-products-stock-toggle"
+                        aria-pressed="false"
+                        title="Show out of stock products">
+                    <i class="bi bi-exclamation-circle" aria-hidden="true"></i>
+                    <span>Out of stock</span>
+                </button>
             </div>
         </div>
     }
@@ -153,8 +166,10 @@
                         foreach (var p in Model.Products)
                         {
                             var margin = ProductCatalogDisplay.MarkupOnCostPercent(p.Price, p.Cost);
-                            var searchHaystack = $"{p.Sku} {p.Barcode ?? ""} {p.Name} {p.Category} {p.Brand?.Name ?? ""}".ToLowerInvariant();
-                            <tr class="bk-product-row" data-bk-search="@WebUtility.HtmlEncode(searchHaystack)">
+                            var searchHaystack = $"{p.Sku} {p.Barcode ?? ""} {p.Name} {p.Category} {p.Brand?.Name ?? ""} {(p.StockQuantity > 0 ? "in stock" : "out of stock")}".ToLowerInvariant();
+                            <tr class="bk-product-row"
+                                data-bk-search="@WebUtility.HtmlEncode(searchHaystack)"
+                                data-bk-sold="@(p.StockQuantity > 0 ? "0" : "1")">
                                 <td class="fw-semibold bk-products-col-name">@p.Name</td>
                                 <td class="text-end font-monospace small bk-products-col-price">@p.Price.ToString("C2", money)</td>
                                 <td class="bk-products-col-category"><span class="badge rounded-pill text-bg-light border">@p.Category</span></td>
@@ -214,8 +229,8 @@
                             <td colspan="10">
                                 <div class="bk-empty py-4">
                                     <i class="bi bi-search d-block fs-3 mb-2 opacity-50" aria-hidden="true"></i>
-                                    <p class="fw-semibold mb-1 small">No rows match this filter</p>
-                                    <p class="small text-muted mb-0">Clear the box or try different keywords.</p>
+                                    <p class="fw-semibold mb-1 small">No products match</p>
+                                    <p class="small text-muted mb-0">Try another name, SKU, or clear the filter.</p>
                                 </div>
                             </td>
                         </tr>
@@ -266,7 +281,7 @@
                             </div>
                             <div class="col-md-6">
                                 <label asp-for="EditProduct.Category" class="form-label fw-semibold small"></label>
-                                <select asp-for="EditProduct.Category" class="form-select" required>
+                                <select asp-for="EditProduct.Category" class="form-select" required data-bk-searchable data-bk-search-placeholder="Search categories…">
                                     <option value="">Choose category…</option>
                                     @foreach (var c in Model.CategoryOptions)
                                     {
@@ -285,7 +300,7 @@
                                 }
                                 else
                                 {
-                                    <select asp-for="EditProduct.BrandId" class="form-select">
+                                    <select asp-for="EditProduct.BrandId" class="form-select" data-bk-searchable data-bk-search-placeholder="Search brands…">
                                         <option value="">No brand</option>
                                         @foreach (var b in Model.BrandOptions)
                                         {
@@ -382,7 +397,7 @@
                             }
                             else
                             {
-                                <select asp-for="NewProduct.Category" class="form-select" required>
+                                <select asp-for="NewProduct.Category" class="form-select" required data-bk-searchable data-bk-search-placeholder="Search categories…">
                                     <option value="">Choose category…</option>
                                     @foreach (var c in Model.CategoryOptions)
                                     {
@@ -402,7 +417,7 @@
                             }
                             else
                             {
-                                <select asp-for="NewProduct.BrandId" class="form-select">
+                                <select asp-for="NewProduct.BrandId" class="form-select" data-bk-searchable data-bk-search-placeholder="Search brands…">
                                     <option value="">No brand</option>
                                     @foreach (var b in Model.BrandOptions)
                                     {
@@ -453,6 +468,7 @@
 
 @section Scripts {
     <partial name="_ValidationScriptsPartial" />
+    <script src="~/js/searchable-select.js" asp-append-version="true"></script>
     @if (Model.OpenAddProductModal)
     {
         <script>

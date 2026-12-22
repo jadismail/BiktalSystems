@@ -37,7 +37,8 @@ public sealed class ModuleNavViewComponent : ViewComponent
     private static readonly HashSet<string> ProductActions = new(StringComparer.OrdinalIgnoreCase)
     {
         "Products", "UsedDevices", "NewUsedDevice", "EditUsedDevice", "UsedDevice",
-        "SaveUsedDevice", "Categories", "Brands", "Import"
+        "SaveUsedDevice", "RepairParts", "NewRepairPart", "EditRepairPart", "RepairPart",
+        "SaveRepairPart", "Categories", "Brands", "Import"
     };
 
     private static readonly HashSet<string> PurchaseActions = new(StringComparer.OrdinalIgnoreCase)
@@ -134,6 +135,7 @@ public sealed class ModuleNavViewComponent : ViewComponent
     [
         new("All products", "Products"),
         new("Used devices", "UsedDevices"),
+        new("Repair parts", "RepairParts"),
         new("Categories", "Categories"),
         new("Brands", "Brands")
     ];

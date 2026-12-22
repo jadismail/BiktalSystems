@@ -20,17 +20,20 @@ public sealed class RepairsController : Controller
     private readonly ApplicationDbContext _db;
     private readonly RepairDeliveryOrchestrator _repairDelivery;
     private readonly RepairTicketPaymentExtrasStore _paymentExtras;
+    private readonly RepairTicketPartsService _repairParts;
     private readonly CancelledRepairCleanupService _cancelledCleanup;
 
     public RepairsController(
         ApplicationDbContext db,
         RepairDeliveryOrchestrator repairDelivery,
         RepairTicketPaymentExtrasStore paymentExtras,
+        RepairTicketPartsService repairParts,
         CancelledRepairCleanupService cancelledCleanup)
     {
         _db = db;
         _repairDelivery = repairDelivery;
         _paymentExtras = paymentExtras;
+        _repairParts = repairParts;
         _cancelledCleanup = cancelledCleanup;
     }
 
@@ -230,6 +233,8 @@ public sealed class RepairsController : Controller
             PaymentCrmCustomerId = extras.PaymentCrmCustomerId,
             PaymentCrmCustomerLabel = paymentCustomerLabel,
             Customers = customers,
+            RepairParts = await _repairParts.LoadCatalogAsync(cancellationToken),
+            SelectedParts = await _repairParts.LoadLinesAsync(ticket.Id, cancellationToken),
             IsPostedToAccounts = ticket.JournalEntryId is not null,
             CreatedAtUtc = ticket.CreatedAtUtc,
             CanDelete = ticket.Status == RepairTicketStatus.Intake || ticket.Status == RepairTicketStatus.Cancelled
@@ -267,6 +272,31 @@ public sealed class RepairsController : Controller
 
         if (ticket.Status == status)
             return RedirectToAction(nameof(Ticket), new { id });
+
+        if (status == RepairTicketStatus.Cancelled)
+        {
+            var restored = await _repairParts.RestoreConsumedStockAsync(
+                id,
+                $"Repair {ticket.TicketNumber} cancelled",
+                cancellationToken);
+            if (!restored.Success)
+            {
+                TempData["RepairError"] = restored.Message;
+                return RedirectToAction(nameof(Ticket), new { id });
+            }
+        }
+        else if (ticket.Status == RepairTicketStatus.Cancelled)
+        {
+            var consumed = await _repairParts.ConsumeListedStockAsync(
+                id,
+                $"Repair {ticket.TicketNumber} reopened",
+                cancellationToken);
+            if (!consumed.Success)
+            {
+                TempData["RepairError"] = consumed.Message;
+                return RedirectToAction(nameof(Ticket), new { id });
+            }
+        }
 
         ticket.Status = status;
         ticket.ModifiedAtUtc = DateTimeOffset.UtcNow;
@@ -338,7 +368,6 @@ public sealed class RepairsController : Controller
     public async Task<IActionResult> UpdateTicketEstimate(
         Guid id,
         string? estimatedPrice,
-        string? partsCost,
         string? amountPaidCash,
         string? amountPaidWhish,
         string? amountPaidDebit,
@@ -348,12 +377,6 @@ public sealed class RepairsController : Controller
         if (!TryParseOptionalMoney(estimatedPrice, out var price, out var priceError))
         {
             TempData["RepairError"] = priceError!;
-            return RedirectToAction(nameof(Ticket), new { id });
-        }
-
-        if (!TryParseOptionalMoney(partsCost, out var cost, out var costError))
-        {
-            TempData["RepairError"] = costError!;
             return RedirectToAction(nameof(Ticket), new { id });
         }
 
@@ -375,7 +398,12 @@ public sealed class RepairsController : Controller
             return RedirectToAction(nameof(Ticket), new { id });
         }
 
-        if (price is decimal p && cost is decimal c && c > p)
+        var ticketForCost = await _db.RepairTickets.AsNoTracking()
+            .FirstOrDefaultAsync(t => t.Id == id, cancellationToken);
+        if (ticketForCost is null)
+            return NotFound();
+
+        if (price is decimal p && ticketForCost.PartsCost is decimal c && c > p)
         {
             TempData["RepairError"] = "Parts cost cannot exceed the customer quote.";
             return RedirectToAction(nameof(Ticket), new { id });
@@ -418,7 +446,6 @@ public sealed class RepairsController : Controller
         }
 
         ticket.EstimatedPrice = price;
-        ticket.PartsCost = cost;
         ticket.AmountPaidCash = paidCash;
         ticket.AmountPaidWhish = paidWhish;
         if (ticket.Status != RepairTicketStatus.Cancelled)
@@ -432,7 +459,7 @@ public sealed class RepairsController : Controller
             cancellationToken);
 
         var money = CultureInfo.GetCultureInfo("en-US");
-        if (price is null && cost is null && paidCash == 0m && paidWhish == 0m && paidDebit == 0m)
+        if (price is null && ticket.PartsCost is null && paidCash == 0m && paidWhish == 0m && paidDebit == 0m)
         {
             TempData["RepairMessage"] = "Quote, parts cost, and payments cleared.";
         }
@@ -443,6 +470,43 @@ public sealed class RepairsController : Controller
                 $"Updated — quote {(price?.ToString("C", money) ?? "—")}, cash {paidCash.ToString("C", money)}, Whish {paidWhish.ToString("C", money)}{debitPart}.";
         }
 
+        return RedirectToAction(nameof(Ticket), new { id });
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> AddRepairPart(
+        Guid id,
+        Guid catalogProductId,
+        CancellationToken cancellationToken)
+    {
+        var result = await _repairParts.AddAsync(id, catalogProductId, cancellationToken);
+        TempData[result.Success ? "RepairMessage" : "RepairError"] = result.Message;
+        return RedirectToAction(nameof(Ticket), new { id });
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> UpdateRepairPartQuantity(
+        Guid id,
+        Guid lineId,
+        int quantity,
+        CancellationToken cancellationToken)
+    {
+        var result = await _repairParts.SetQuantityAsync(id, lineId, quantity, cancellationToken);
+        TempData[result.Success ? "RepairMessage" : "RepairError"] = result.Message;
+        return RedirectToAction(nameof(Ticket), new { id });
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> RemoveRepairPart(
+        Guid id,
+        Guid lineId,
+        CancellationToken cancellationToken)
+    {
+        var result = await _repairParts.RemoveAsync(id, lineId, cancellationToken);
+        TempData[result.Success ? "RepairMessage" : "RepairError"] = result.Message;
         return RedirectToAction(nameof(Ticket), new { id });
     }
 
@@ -499,6 +563,16 @@ public sealed class RepairsController : Controller
         if (ticket.Status != RepairTicketStatus.Intake && ticket.Status != RepairTicketStatus.Cancelled)
         {
             TempData["RepairError"] = "Only intake or cancelled tickets can be deleted.";
+            return RedirectToAction(nameof(Ticket), new { id });
+        }
+
+        var restored = await _repairParts.RestoreConsumedStockAsync(
+            id,
+            $"Repair {ticket.TicketNumber} deleted",
+            cancellationToken);
+        if (!restored.Success)
+        {
+            TempData["RepairError"] = restored.Message;
             return RedirectToAction(nameof(Ticket), new { id });
         }
 
