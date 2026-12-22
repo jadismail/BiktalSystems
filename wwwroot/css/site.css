@@ -8011,6 +8011,118 @@ body.bk-page-inventory .bk-main {
   margin-bottom: 0.75rem;
 }
 
+.bk-repair-pay-balance {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin: 0.15rem 0 1rem;
+}
+
+.bk-repair-pay-entry {
+  margin: 0 0 0.35rem;
+  padding: 0.9rem 0.95rem 0.2rem;
+  border: 1px solid var(--bk-border);
+  border-radius: 12px;
+  background: var(--bk-surface-2);
+}
+
+.bk-repair-pay-entry-head {
+  margin-bottom: 0.75rem;
+}
+
+.bk-repair-pay-entry-title {
+  margin: 0 0 0.2rem;
+  font-size: 0.92rem;
+  font-weight: 800;
+}
+
+.bk-repair-pay-entry-note {
+  margin: 0;
+  color: var(--bk-muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.bk-repair-pay-balance-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+  padding: 0.85rem 1rem;
+  border-radius: 12px;
+  border: 1px solid var(--bk-border);
+  background: var(--bk-surface-2);
+}
+
+.bk-repair-pay-balance-label {
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--bk-muted);
+}
+
+.bk-repair-pay-balance-value {
+  font-size: 1.45rem;
+  font-weight: 800;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  color: var(--bk-text);
+}
+
+.bk-repair-pay-balance-hint {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--bk-muted);
+}
+
+.bk-repair-pay-balance-card--quote {
+  border-color: var(--bk-border-strong);
+  background: var(--bk-surface);
+}
+
+.bk-repair-pay-balance-card--paid {
+  border-color: color-mix(in srgb, #198754 35%, var(--bk-border));
+  background: color-mix(in srgb, #198754 10%, var(--bk-surface));
+}
+
+.bk-repair-pay-balance-card--paid .bk-repair-pay-balance-value {
+  color: #157347;
+}
+
+.bk-repair-pay-balance-card--due {
+  border-color: color-mix(in srgb, #d97706 40%, var(--bk-border));
+  background: color-mix(in srgb, #d97706 10%, var(--bk-surface));
+}
+
+.bk-repair-pay-balance-card--due .bk-repair-pay-balance-value {
+  color: #b45309;
+}
+
+.bk-repair-pay-balance-card--settled {
+  border-color: color-mix(in srgb, #198754 35%, var(--bk-border));
+  background: color-mix(in srgb, #198754 10%, var(--bk-surface));
+}
+
+.bk-repair-pay-balance-card--settled .bk-repair-pay-balance-value {
+  color: #157347;
+}
+
+[data-theme="dark"] .bk-repair-pay-balance-card--paid .bk-repair-pay-balance-value,
+[data-theme="dark"] .bk-repair-pay-balance-card--settled .bk-repair-pay-balance-value {
+  color: #75d69a;
+}
+
+[data-theme="dark"] .bk-repair-pay-balance-card--due .bk-repair-pay-balance-value {
+  color: #f0b45a;
+}
+
+@media (max-width: 767.98px) {
+  .bk-repair-pay-balance {
+    grid-template-columns: 1fr;
+  }
+}
+
 .bk-repair-pay-customer {
   margin: 0.85rem 0 0;
   padding-top: 0.85rem;

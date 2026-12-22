@@ -39,13 +39,6 @@
     return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : 0;
   }
 
-  function formatMoney(n) {
-    return (Number(n) || 0).toLocaleString("en-US", {
-      style: "currency",
-      currency: "USD",
-    });
-  }
-
   function setupCombo(options) {
     const input = options.input;
     const hidden = options.hidden;
@@ -164,15 +157,16 @@
 
   function init(config) {
     const quoteEl = document.getElementById("repair-estimated-price");
+    const paymentSection = document.getElementById("bk-repair-payment");
     const cashEl = document.getElementById("repair-paid-cash");
     const whishEl = document.getElementById("repair-paid-whish");
     const debitEl = document.getElementById("repair-paid-debit");
-    const paidEl = document.getElementById("bk-repair-pay-paid");
-    const remainingEl = document.getElementById("bk-repair-pay-remaining");
-    const remainingWrap = document.getElementById("bk-repair-pay-remaining-wrap");
+    const cashPostedEl = document.getElementById("repair-paid-cash-posted");
+    const whishPostedEl = document.getElementById("repair-paid-whish-posted");
+    const debitPostedEl = document.getElementById("repair-paid-debit-posted");
+    const recordBtn = document.getElementById("bk-repair-record-payment");
     const customerWrap = document.getElementById("bk-repair-pay-customer");
     const pricingForm = document.getElementById("bk-repair-pricing-form");
-    if (!cashEl || !whishEl || !debitEl) return;
 
     const customers = parseJson("bk-repair-customers-json");
     const customerSearch = document.getElementById("bk-repair-customer-search");
@@ -191,32 +185,59 @@
       return parseMoney(quoteEl?.value);
     }
 
+    function recordedAmount(name) {
+      return parseMoney(paymentSection?.getAttribute(name));
+    }
+
+    function recordedSplits() {
+      return {
+        Cash: recordedAmount("data-recorded-cash"),
+        Whish: recordedAmount("data-recorded-whish"),
+        Debit: recordedAmount("data-recorded-debit"),
+      };
+    }
+
     function splits() {
       return {
-        Cash: parseMoney(cashEl.value),
-        Whish: parseMoney(whishEl.value),
-        Debit: parseMoney(debitEl.value),
+        Cash: parseMoney(cashEl?.value),
+        Whish: parseMoney(whishEl?.value),
+        Debit: parseMoney(debitEl?.value),
       };
+    }
+
+    function postedTotals() {
+      const recorded = recordedSplits();
+      const entered = splits();
+      return {
+        cash: (recorded.Cash + entered.Cash).toFixed(2),
+        whish: (recorded.Whish + entered.Whish).toFixed(2),
+        debit: (recorded.Debit + entered.Debit).toFixed(2),
+      };
+    }
+
+    function applyPostedTotals() {
+      const totals = postedTotals();
+      if (cashPostedEl) cashPostedEl.value = totals.cash;
+      if (whishPostedEl) whishPostedEl.value = totals.whish;
+      if (debitPostedEl) debitPostedEl.value = totals.debit;
+      return totals;
     }
 
     function setSplit(method, amount) {
       const text = amount > 0 ? amount.toFixed(2) : "";
-      if (method === "Cash") cashEl.value = text;
-      if (method === "Whish") whishEl.value = text;
-      if (method === "Debit") debitEl.value = text;
+      if (method === "Cash" && cashEl) cashEl.value = text;
+      if (method === "Whish" && whishEl) whishEl.value = text;
+      if (method === "Debit" && debitEl) debitEl.value = text;
     }
 
-    function paidTotal() {
-      const s = splits();
-      return Math.round((s.Cash + s.Whish + s.Debit) * 100) / 100;
-    }
-
-    function remaining() {
-      return Math.round((quoteAmount() - paidTotal()) * 100) / 100;
+    function remainingDue() {
+      const recordedPaid = recordedAmount("data-recorded-paid");
+      const quote = quoteAmount();
+      return Math.max(0, Math.round((quote - recordedPaid) * 100) / 100);
     }
 
     function syncCustomerVisibility() {
-      const debit = parseMoney(debitEl.value);
+      const debit = recordedSplits().Debit + parseMoney(debitEl?.value);
       if (!customerWrap) return;
       customerWrap.classList.toggle("d-none", debit <= 0);
       if (debit <= 0 && customerId) {
@@ -225,28 +246,13 @@
       }
     }
 
-    function updateStatus() {
-      const paid = paidTotal();
-      const due = remaining();
-      const covered = Math.abs(due) <= 0.009;
-      if (paidEl) paidEl.textContent = formatMoney(paid);
-      if (remainingEl) remainingEl.textContent = formatMoney(Math.max(0, due));
-      if (remainingWrap) {
-        remainingWrap.classList.toggle("bk-pos-v2-payment-remaining--ok", covered);
-        remainingWrap.classList.toggle("bk-pos-v2-payment-remaining--due", due > 0.009);
-        const label = covered ? "Covered" : "Due";
-        remainingWrap.childNodes[0].textContent = label + " ";
-      }
-      syncCustomerVisibility();
-    }
-
     function payFull(method) {
-      const quote = quoteAmount();
+      const due = remainingDue();
       setSplit("Cash", 0);
       setSplit("Whish", 0);
       setSplit("Debit", 0);
-      setSplit(method, quote);
-      updateStatus();
+      setSplit(method, due);
+      syncCustomerVisibility();
       if (method === "Debit") customerSearch?.focus();
     }
 
@@ -256,23 +262,33 @@
         (method === "Cash" ? 0 : s.Cash) +
         (method === "Whish" ? 0 : s.Whish) +
         (method === "Debit" ? 0 : s.Debit);
-      const rest = Math.max(0, Math.round((quoteAmount() - others) * 100) / 100);
+      const rest = Math.max(0, Math.round((remainingDue() - others) * 100) / 100);
       setSplit(method, rest);
-      updateStatus();
+      syncCustomerVisibility();
       if (method === "Debit" && rest > 0) customerSearch?.focus();
     }
 
-    document.querySelectorAll("[data-repair-pay-all]").forEach((btn) => {
-      btn.addEventListener("click", () => payFull(btn.getAttribute("data-repair-pay-all")));
-    });
-    document.querySelectorAll("[data-repair-pay-fill]").forEach((btn) => {
-      btn.addEventListener("click", () => fillRest(btn.getAttribute("data-repair-pay-fill")));
-    });
+    window.BiktalRepairPayment.postedTotals = postedTotals;
 
-    [cashEl, whishEl, debitEl, quoteEl].forEach((el) => {
-      el?.addEventListener("input", updateStatus);
-      el?.addEventListener("change", updateStatus);
-    });
+    if (cashEl && whishEl && debitEl) {
+      document.querySelectorAll("[data-repair-pay-all]").forEach((btn) => {
+        btn.addEventListener("click", () => payFull(btn.getAttribute("data-repair-pay-all")));
+      });
+      document.querySelectorAll("[data-repair-pay-fill]").forEach((btn) => {
+        btn.addEventListener("click", () => fillRest(btn.getAttribute("data-repair-pay-fill")));
+      });
+
+      debitEl.addEventListener("input", syncCustomerVisibility);
+      debitEl.addEventListener("change", syncCustomerVisibility);
+
+      [cashEl, whishEl, debitEl].forEach((input) => {
+        input.addEventListener("keydown", (e) => {
+          if (e.key !== "Enter" || !recordBtn) return;
+          e.preventDefault();
+          recordBtn.click();
+        });
+      });
+    }
 
     const combo = setupCombo({
       input: customerSearch,
@@ -386,8 +402,10 @@
     });
 
     pricingForm?.addEventListener("submit", (e) => {
-      const debit = parseMoney(debitEl.value);
-      if (debit > 0.009) {
+      const recording = e.submitter === recordBtn || e.submitter?.id === "bk-repair-record-payment";
+      if (recording) applyPostedTotals();
+      const debit = recordedSplits().Debit + parseMoney(debitEl?.value);
+      if (recording && debit > 0.009) {
         const id = customerId?.value || "";
         if (!id || id === "00000000-0000-0000-0000-000000000000") {
           e.preventDefault();
@@ -403,8 +421,11 @@
       combo?.pickById(customerId.value);
     }
 
-    updateStatus();
+    syncCustomerVisibility();
   }
 
-  window.BiktalRepairPayment = { init };
+  window.BiktalRepairPayment = {
+    init,
+    postedTotals: () => ({ cash: "", whish: "", debit: "" }),
+  };
 })();

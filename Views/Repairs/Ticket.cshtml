@@ -364,26 +364,90 @@
         </section>
 
         <fieldset @(Model.IsPostedToAccounts ? "disabled" : null)>
-            <section class="bk-repair-payment mb-4" aria-label="Payment" id="bk-repair-payment">
+            <section class="bk-repair-payment mb-4"
+                     aria-label="Payment"
+                     id="bk-repair-payment"
+                     data-recorded-cash="@Model.AmountPaidCash.ToString("0.00", CultureInfo.InvariantCulture)"
+                     data-recorded-whish="@Model.AmountPaidWhish.ToString("0.00", CultureInfo.InvariantCulture)"
+                     data-recorded-debit="@Model.AmountPaidDebit.ToString("0.00", CultureInfo.InvariantCulture)"
+                     data-recorded-paid="@Model.AmountPaidTotal.ToString("0.00", CultureInfo.InvariantCulture)"
+                     data-amount-due="@Model.AmountDue.ToString("0.00", CultureInfo.InvariantCulture)">
                 <div class="bk-repair-payment-head">
                     <h2 class="bk-repair-section-title mb-0">Payment</h2>
-                    <div class="bk-pos-v2-pay-quick" role="group" aria-label="Quick payment">
-                        <button type="button" class="bk-pos-v2-pay-quick-btn bk-pos-v2-pay-quick-btn--cash" data-repair-pay-all="Cash" title="Pay full quote in cash">Cash</button>
-                        <button type="button" class="bk-pos-v2-pay-quick-btn bk-pos-v2-pay-quick-btn--whish" data-repair-pay-all="Whish" title="Pay full quote with Whish">Whish</button>
-                        <button type="button" class="bk-pos-v2-pay-quick-btn bk-pos-v2-pay-quick-btn--debit" data-repair-pay-all="Debit" title="Put the full quote on customer debit">Debit</button>
-                    </div>
+                    @if (!Model.IsFullyPaid)
+                    {
+                        <div class="bk-pos-v2-pay-quick" role="group" aria-label="Quick payment">
+                            <button type="button" class="bk-pos-v2-pay-quick-btn bk-pos-v2-pay-quick-btn--cash" data-repair-pay-all="Cash" title="Pay the remaining due in cash">Cash</button>
+                            <button type="button" class="bk-pos-v2-pay-quick-btn bk-pos-v2-pay-quick-btn--whish" data-repair-pay-all="Whish" title="Pay the remaining due with Whish">Whish</button>
+                            <button type="button" class="bk-pos-v2-pay-quick-btn bk-pos-v2-pay-quick-btn--debit" data-repair-pay-all="Debit" title="Put the remaining due on customer debit">Debit</button>
+                        </div>
+                    }
                 </div>
 
+                <input type="hidden" name="amountPaidCash" id="repair-paid-cash-posted" value="@Model.AmountPaidCash.ToString("0.00", CultureInfo.InvariantCulture)" />
+                <input type="hidden" name="amountPaidWhish" id="repair-paid-whish-posted" value="@Model.AmountPaidWhish.ToString("0.00", CultureInfo.InvariantCulture)" />
+                <input type="hidden" name="amountPaidDebit" id="repair-paid-debit-posted" value="@Model.AmountPaidDebit.ToString("0.00", CultureInfo.InvariantCulture)" />
+
+                <div class="bk-repair-pay-balance" id="bk-repair-pay-status">
+                    <article class="bk-repair-pay-balance-card bk-repair-pay-balance-card--quote">
+                        <span class="bk-repair-pay-balance-label">Quote</span>
+                        <strong class="bk-repair-pay-balance-value">@(Model.EstimatedPrice is { } quoteAmount && quoteAmount > 0m ? quoteAmount.ToString("C", money) : "—")</strong>
+                        <span class="bk-repair-pay-balance-hint">Customer quote</span>
+                    </article>
+                    <article class="bk-repair-pay-balance-card bk-repair-pay-balance-card--paid">
+                        <span class="bk-repair-pay-balance-label">Paid</span>
+                        <strong class="bk-repair-pay-balance-value" id="bk-repair-pay-paid">@Model.AmountPaidTotal.ToString("C", money)</strong>
+                        <span class="bk-repair-pay-balance-hint">
+                            @if (Model.AmountPaidTotal <= 0m)
+                            {
+                                <text>Nothing recorded yet</text>
+                            }
+                            else
+                            {
+                                var parts = new List<string>();
+                                if (Model.AmountPaidCash > 0m) parts.Add($"Cash {Model.AmountPaidCash.ToString("C", money)}");
+                                if (Model.AmountPaidWhish > 0m) parts.Add($"Whish {Model.AmountPaidWhish.ToString("C", money)}");
+                                if (Model.AmountPaidDebit > 0m) parts.Add($"Debit {Model.AmountPaidDebit.ToString("C", money)}");
+                                <text>@string.Join(" · ", parts)</text>
+                            }
+                        </span>
+                    </article>
+                    <article class="bk-repair-pay-balance-card @(Model.IsFullyPaid ? "bk-repair-pay-balance-card--settled" : "bk-repair-pay-balance-card--due")">
+                        <span class="bk-repair-pay-balance-label">@(Model.IsFullyPaid ? "Settled" : "Due")</span>
+                        <strong class="bk-repair-pay-balance-value" id="bk-repair-pay-remaining">@Model.AmountDue.ToString("C", money)</strong>
+                        <span class="bk-repair-pay-balance-hint">
+                            @if (Model.EstimatedPrice is not { } storedQuote || storedQuote <= 0m)
+                            {
+                                <text>Set the customer quote first</text>
+                            }
+                            else if (Model.IsFullyPaid)
+                            {
+                                <text>Quote is fully paid</text>
+                            }
+                            else
+                            {
+                                <text>Still unpaid on this ticket</text>
+                            }
+                        </span>
+                    </article>
+                </div>
+
+                @if (!Model.IsFullyPaid)
+                {
+                <div class="bk-repair-pay-entry">
+                    <div class="bk-repair-pay-entry-head">
+                        <h3 class="bk-repair-pay-entry-title">New payment</h3>
+                        <p class="bk-repair-pay-entry-note">Enter the amount being paid now. Paid and due stay on the recorded totals until you record this payment.</p>
+                    </div>
                 <div class="bk-pos-v2-payment-split bk-repair-payment-split">
                     <div class="bk-pos-v2-payment-row">
                         <span class="bk-pos-v2-payment-label"><i class="bi bi-cash-stack" aria-hidden="true"></i> Cash</span>
                         <input type="text"
                                class="form-control font-monospace bk-pos-v2-payment-input"
                                id="repair-paid-cash"
-                               name="amountPaidCash"
                                inputmode="decimal"
                                placeholder="0.00"
-                               value="@(Model.AmountPaidCash > 0m ? Model.AmountPaidCash.ToString("0.00", CultureInfo.InvariantCulture) : "")"
+                               value=""
                                autocomplete="off"
                                data-repair-pay-method="Cash" />
                         <button type="button" class="bk-pos-v2-payment-fill" data-repair-pay-fill="Cash">Rest</button>
@@ -393,10 +457,9 @@
                         <input type="text"
                                class="form-control font-monospace bk-pos-v2-payment-input"
                                id="repair-paid-whish"
-                               name="amountPaidWhish"
                                inputmode="decimal"
                                placeholder="0.00"
-                               value="@(Model.AmountPaidWhish > 0m ? Model.AmountPaidWhish.ToString("0.00", CultureInfo.InvariantCulture) : "")"
+                               value=""
                                autocomplete="off"
                                data-repair-pay-method="Whish" />
                         <button type="button" class="bk-pos-v2-payment-fill" data-repair-pay-fill="Whish">Rest</button>
@@ -406,20 +469,16 @@
                         <input type="text"
                                class="form-control font-monospace bk-pos-v2-payment-input"
                                id="repair-paid-debit"
-                               name="amountPaidDebit"
                                inputmode="decimal"
                                placeholder="0.00"
-                               value="@(Model.AmountPaidDebit > 0m ? Model.AmountPaidDebit.ToString("0.00", CultureInfo.InvariantCulture) : "")"
+                               value=""
                                autocomplete="off"
                                data-repair-pay-method="Debit" />
                         <button type="button" class="bk-pos-v2-payment-fill" data-repair-pay-fill="Debit">Rest</button>
                     </div>
                 </div>
-
-                <div class="bk-pos-v2-payment-status" id="bk-repair-pay-status">
-                    <span>Paid <strong id="bk-repair-pay-paid">$0.00</strong></span>
-                    <span class="bk-pos-v2-payment-remaining" id="bk-repair-pay-remaining-wrap">Due <strong id="bk-repair-pay-remaining">$0.00</strong></span>
                 </div>
+                }
 
                 <div class="bk-repair-pay-customer @(Model.AmountPaidDebit > 0m ? "" : "d-none")" id="bk-repair-pay-customer">
                     <label class="form-label small fw-bold" for="bk-repair-customer-search">Debit customer</label>
@@ -451,10 +510,17 @@
                     <p class="form-text small mb-0 mt-1">Required when any amount is on debit. Pick a registered customer or add a new one.</p>
                 </div>
 
+                @if (!Model.IsFullyPaid)
+                {
                 <div class="bk-repair-pay-actions">
                     <button type="submit" class="btn btn-primary fw-semibold" id="bk-repair-record-payment">Record payment</button>
                     <span class="bk-repair-pay-hint">Partial cash or Whish updates the Accounts drawer. Insights count the repair only after the quote is fully paid.</span>
                 </div>
+                }
+                else
+                {
+                    <p class="bk-repair-pay-hint mb-0">This quote is fully paid. Paid and due stay on the recorded amounts.</p>
+                }
             </section>
         </fieldset>
     </form>
@@ -636,9 +702,10 @@
             var customerInput = statusForm.querySelector('input[name="paymentCrmCustomerId"]');
             if (selected === statusForm.getAttribute('data-delivered-status')) {
               statusForm.action = statusForm.getAttribute('data-deliver-url');
-              if (cashInput) cashInput.value = cashEl ? cashEl.value : '';
-              if (whishInput) whishInput.value = whishEl ? whishEl.value : '';
-              if (debitInput) debitInput.value = debitEl ? debitEl.value : '';
+              var posted = window.BiktalRepairPayment?.postedTotals?.() || {};
+              if (cashInput) cashInput.value = posted.cash || (cashEl ? cashEl.value : '');
+              if (whishInput) whishInput.value = posted.whish || (whishEl ? whishEl.value : '');
+              if (debitInput) debitInput.value = posted.debit || (debitEl ? debitEl.value : '');
               if (customerInput) customerInput.value = customerIdEl ? customerIdEl.value : '';
             } else {
               statusForm.action = statusForm.getAttribute('data-update-url');

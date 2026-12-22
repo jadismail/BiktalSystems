@@ -139,6 +139,17 @@ public sealed class RepairTicketDetailViewModel
 
     public decimal AmountPaidTotal => AmountPaidCash + AmountPaidWhish + AmountPaidDebit;
 
+    public decimal AmountDue
+    {
+        get
+        {
+            if (EstimatedPrice is not { } quote || quote <= 0m)
+                return 0m;
+            var due = quote - AmountPaidTotal;
+            return due > 0.009m ? due : 0m;
+        }
+    }
+
     public bool IsFullyPaid =>
         Status != RepairTicketStatus.Cancelled
         && EstimatedPrice is { } quote
