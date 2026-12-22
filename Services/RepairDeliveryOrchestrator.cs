@@ -56,11 +56,18 @@ public sealed class RepairDeliveryOrchestrator
 
         if (debit <= 0m)
         {
+            var previousSessionId = await _db.RepairTickets.AsNoTracking()
+                .Where(t => t.Id == ticketId)
+                .Select(t => t.CashboxSessionId)
+                .FirstOrDefaultAsync(cancellationToken);
+
             var plain = await _cashWhishDelivery.DeliverAsync(ticketId, cash, whish, cancellationToken);
             if (!plain.Success)
                 return RepairDeliveryOrchestratorResult.Fail(plain.Error ?? "Could not deliver repair.");
 
             await _extras.SaveAsync(ticketId, 0m, null, cancellationToken);
+            await StampPaidAtIfNeededAsync(ticketId, cancellationToken);
+            await RestorePaymentCashboxSessionAsync(ticketId, previousSessionId, cancellationToken);
             return RepairDeliveryOrchestratorResult.Ok(
                 plain.JournalReference,
                 plain.JournalEntryId,
@@ -124,6 +131,7 @@ public sealed class RepairDeliveryOrchestrator
 
         var openSession = await _db.CashboxSessions.AsNoTracking()
             .FirstOrDefaultAsync(s => s.Status == CashboxSessionStatus.Open, cancellationToken);
+        var paymentSessionId = ticket.CashboxSessionId;
 
         var now = DateTimeOffset.UtcNow;
         var today = DateOnly.FromDateTime(now.UtcDateTime);
@@ -241,13 +249,14 @@ public sealed class RepairDeliveryOrchestrator
 
             ticket.AmountPaidCash = cash;
             ticket.AmountPaidWhish = whish;
-            ticket.CashboxSessionId = openSession?.Id;
+            ticket.CashboxSessionId = paymentSessionId ?? openSession?.Id;
             ticket.JournalEntryId = journalId;
             ticket.Status = RepairTicketStatus.Delivered;
             ticket.ModifiedAtUtc = now;
 
             await _db.SaveChangesAsync(cancellationToken);
             await _extras.SaveAsync(ticketId, debit, customer.Id, cancellationToken);
+            await StampPaidAtIfNeededAsync(ticketId, cancellationToken);
             await tx.CommitAsync(cancellationToken);
         }
         catch
@@ -265,6 +274,45 @@ public sealed class RepairDeliveryOrchestrator
             planId,
             planNumber,
             openSession is not null);
+    }
+
+    private async Task StampPaidAtIfNeededAsync(Guid ticketId, CancellationToken cancellationToken)
+    {
+        var extras = await _extras.LoadAsync(ticketId, cancellationToken);
+        if (extras.PaidAtUtc is not null)
+            return;
+
+        await _extras.StampPaidAtAsync(ticketId, DateTimeOffset.UtcNow, cancellationToken);
+    }
+
+    private async Task RestorePaymentCashboxSessionAsync(
+        Guid ticketId,
+        Guid? previousSessionId,
+        CancellationToken cancellationToken)
+    {
+        var extras = await _extras.LoadAsync(ticketId, cancellationToken);
+        var sessionId = previousSessionId ?? await FindSessionCoveringAsync(extras.PaidAtUtc, cancellationToken);
+        if (sessionId is null)
+            return;
+
+        var ticket = await _db.RepairTickets.FirstOrDefaultAsync(t => t.Id == ticketId, cancellationToken);
+        if (ticket is null || ticket.CashboxSessionId == sessionId)
+            return;
+
+        ticket.CashboxSessionId = sessionId;
+        await _db.SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task<Guid?> FindSessionCoveringAsync(DateTimeOffset? paidAtUtc, CancellationToken cancellationToken)
+    {
+        if (paidAtUtc is not DateTimeOffset paidAt)
+            return null;
+
+        return await _db.CashboxSessions.AsNoTracking()
+            .Where(s => s.OpenedAtUtc <= paidAt && (s.ClosedAtUtc == null || s.ClosedAtUtc >= paidAt))
+            .OrderByDescending(s => s.OpenedAtUtc)
+            .Select(s => (Guid?)s.Id)
+            .FirstOrDefaultAsync(cancellationToken);
     }
 
     private async Task<GeneralLedgerAccount?> RequireActiveAccountAsync(string code, CancellationToken cancellationToken)

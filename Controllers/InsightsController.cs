@@ -15,11 +15,16 @@ public sealed class InsightsController : Controller
 {
     private readonly ApplicationDbContext _db;
     private readonly WhishSaleHistoryStore _whishSales;
+    private readonly RepairTicketPaymentExtrasStore _repairPayments;
 
-    public InsightsController(ApplicationDbContext db, WhishSaleHistoryStore whishSales)
+    public InsightsController(
+        ApplicationDbContext db,
+        WhishSaleHistoryStore whishSales,
+        RepairTicketPaymentExtrasStore repairPayments)
     {
         _db = db;
         _whishSales = whishSales;
+        _repairPayments = repairPayments;
     }
 
     private static (DateTimeOffset MonthStart, DateOnly Today, string PeriodLabel) CurrentMonthPeriod()
@@ -54,7 +59,20 @@ public sealed class InsightsController : Controller
         string Category,
         string BrandName);
 
-    private sealed record RepairRow(DateTimeOffset ModifiedAtUtc, decimal Revenue, decimal PartsCost);
+    private sealed record RepairRow(DateTimeOffset PaidAtUtc, decimal Revenue, decimal PartsCost);
+
+    private sealed record PaidRepairTicket(
+        Guid Id,
+        string TicketNumber,
+        string CustomerName,
+        string DeviceSummary,
+        RepairTicketStatus Status,
+        decimal? EstimatedPrice,
+        decimal? PartsCost,
+        decimal AmountPaidCash,
+        decimal AmountPaidWhish,
+        DateTimeOffset CreatedAtUtc,
+        DateTimeOffset? ModifiedAtUtc);
 
     private sealed record ExpenseRow(DateOnly ExpenseDate, decimal Amount);
 
@@ -105,12 +123,11 @@ public sealed class InsightsController : Controller
                 brand != null ? brand.Name : "No brand"))
             .ToListAsync(cancellationToken);
 
-        var repairs = await _db.RepairTickets.AsNoTracking()
-            .Where(t => t.Status == RepairTicketStatus.Delivered)
-            .Select(t => new { DeliveredAt = t.ModifiedAtUtc ?? t.CreatedAtUtc, t.EstimatedPrice, t.PartsCost })
-            .Where(t => t.DeliveredAt >= startUtc && t.DeliveredAt < endUtc)
-            .Select(t => new RepairRow(t.DeliveredAt, t.EstimatedPrice ?? 0m, t.PartsCost ?? 0m))
-            .ToListAsync(cancellationToken);
+        var paidRepairs = await LoadPaidRepairsAsync(cancellationToken);
+        var repairs = paidRepairs
+            .Where(t => t.PaidAtUtc >= startUtc && t.PaidAtUtc < endUtc)
+            .Select(t => new RepairRow(t.PaidAtUtc, t.Revenue, t.PartsCost))
+            .ToList();
 
         var expenses = await _db.FinanceExpenses.AsNoTracking()
             .Where(e => e.ExpenseDate >= startDate && e.ExpenseDate <= endDateInclusive)
@@ -120,6 +137,77 @@ public sealed class InsightsController : Controller
         var customerReturns = await LoadCustomerReturnsAsync(startUtc, endUtc, cancellationToken);
 
         return new PeriodData(posSales, posLines, repairs, expenses, customerReturns);
+    }
+
+    private sealed record PaidRepairInsight(
+        DateTimeOffset PaidAtUtc,
+        string TicketNumber,
+        string CustomerName,
+        string DeviceSummary,
+        decimal Revenue,
+        decimal PartsCost,
+        string PaymentMethod);
+
+    /// <summary>
+    /// Repair revenue and profit are recognized only when the customer has paid the full quote.
+    /// Partial payments stay out of Insights. Legacy delivered tickets with no payment amounts
+    /// still count from the quote so older history stays intact.
+    /// </summary>
+    private async Task<List<PaidRepairInsight>> LoadPaidRepairsAsync(CancellationToken cancellationToken)
+    {
+        var tickets = await _db.RepairTickets.AsNoTracking()
+            .Where(t => t.Status != RepairTicketStatus.Cancelled)
+            .Select(t => new PaidRepairTicket(
+                t.Id,
+                t.TicketNumber,
+                t.CustomerName,
+                t.DeviceSummary,
+                t.Status,
+                t.EstimatedPrice,
+                t.PartsCost,
+                t.AmountPaidCash,
+                t.AmountPaidWhish,
+                t.CreatedAtUtc,
+                t.ModifiedAtUtc))
+            .ToListAsync(cancellationToken);
+
+        var extras = await _repairPayments.LoadAllAsync(cancellationToken);
+        var rows = new List<PaidRepairInsight>(tickets.Count);
+
+        foreach (var ticket in tickets)
+        {
+            extras.TryGetValue(ticket.Id, out var extra);
+            var cash = ticket.AmountPaidCash;
+            var whish = ticket.AmountPaidWhish;
+            var debit = extra.AmountPaidDebit;
+            var paid = cash + whish + debit;
+            var quote = ticket.EstimatedPrice ?? 0m;
+            var fullyPaid = quote > 0m && paid + 0.009m >= quote;
+            var isLegacyDelivered = ticket.Status == RepairTicketStatus.Delivered && paid <= 0m && quote > 0m;
+            if (!fullyPaid && !isLegacyDelivered)
+                continue;
+
+            var paidAt = extra.PaidAtUtc ?? ticket.ModifiedAtUtc ?? ticket.CreatedAtUtc;
+            rows.Add(new PaidRepairInsight(
+                paidAt,
+                ticket.TicketNumber,
+                ticket.CustomerName,
+                ticket.DeviceSummary,
+                quote,
+                ticket.PartsCost ?? 0m,
+                BuildRepairPaymentMethod(cash, whish, debit)));
+        }
+
+        return rows;
+    }
+
+    private static string BuildRepairPaymentMethod(decimal cash, decimal whish, decimal debit)
+    {
+        var parts = new List<string>(3);
+        if (cash > 0m) parts.Add("Cash");
+        if (whish > 0m) parts.Add("Whish");
+        if (debit > 0m) parts.Add("Debit");
+        return parts.Count == 0 ? string.Empty : string.Join(" + ", parts);
     }
 
     private async Task<List<CustomerReturnRow>> LoadCustomerReturnsAsync(
@@ -378,7 +466,7 @@ public sealed class InsightsController : Controller
         {
             var posInHour = data.PosSales.Where(s => s.CompletedAtUtc.ToLocalTime().Hour == hour).ToList();
             var returnsInHour = data.CustomerReturns.Where(r => r.CreatedAtUtc.ToLocalTime().Hour == hour).ToList();
-            var repairsInHour = data.Repairs.Where(r => r.ModifiedAtUtc.ToLocalTime().Hour == hour).ToList();
+            var repairsInHour = data.Repairs.Where(r => r.PaidAtUtc.ToLocalTime().Hour == hour).ToList();
             var whishInHour = whish.Where(s => s.SoldAtUtc.ToLocalTime().Hour == hour).ToList();
             var revenue = posInHour.Sum(s => s.TotalAmount)
                 - returnsInHour.Sum(r => r.Revenue)
@@ -405,27 +493,18 @@ public sealed class InsightsController : Controller
             })
             .ToListAsync(cancellationToken);
 
-        var repairRecords = await _db.RepairTickets.AsNoTracking()
-            .Where(t => t.Status == RepairTicketStatus.Delivered)
-            .Select(t => new
-            {
-                DeliveredAt = t.ModifiedAtUtc ?? t.CreatedAtUtc,
-                t.TicketNumber,
-                t.DeviceSummary,
-                t.CustomerName,
-                t.EstimatedPrice
-            })
-            .Where(t => t.DeliveredAt >= dayStart && t.DeliveredAt < dayEnd)
+        var repairRecords = (await LoadPaidRepairsAsync(cancellationToken))
+            .Where(t => t.PaidAtUtc >= dayStart && t.PaidAtUtc < dayEnd)
             .Select(t => new InsightsRecordRowViewModel
             {
-                TimeUtc = t.DeliveredAt,
-                Type = "Repair delivered",
+                TimeUtc = t.PaidAtUtc,
+                Type = "Repair paid",
                 Reference = t.TicketNumber,
                 Description = string.IsNullOrWhiteSpace(t.DeviceSummary) ? t.CustomerName : t.DeviceSummary,
-                PaymentMethod = string.Empty,
-                Amount = t.EstimatedPrice ?? 0m
+                PaymentMethod = t.PaymentMethod,
+                Amount = t.Revenue
             })
-            .ToListAsync(cancellationToken);
+            .ToList();
 
         var whishRecords = whish.Select(s => new InsightsRecordRowViewModel
         {
@@ -556,7 +635,7 @@ public sealed class InsightsController : Controller
             var returnsInWeek = data.CustomerReturns.Where(r => WeekIndex(r.CreatedAtUtc) == week).ToList();
             var costInWeek = data.PosLines.Where(l => WeekIndex(l.CompletedAtUtc) == week).Sum(l => l.LineCostTotal)
                 - returnsInWeek.Sum(r => r.Cost);
-            var repairsInWeek = data.Repairs.Where(r => WeekIndex(r.ModifiedAtUtc) == week).ToList();
+            var repairsInWeek = data.Repairs.Where(r => WeekIndex(r.PaidAtUtc) == week).ToList();
             var whishInWeek = whish.Where(s => (s.SaleDate.Day - 1) / 7 == week).ToList();
             var weekPos = posInWeek.Sum(s => s.TotalAmount) - returnsInWeek.Sum(r => r.Revenue);
             var weekRepair = repairsInWeek.Sum(r => r.Revenue);
@@ -655,7 +734,7 @@ public sealed class InsightsController : Controller
             var returnsInMonth = data.CustomerReturns.Where(r => r.CreatedAtUtc.UtcDateTime.Month == m).ToList();
             var costInMonth = data.PosLines.Where(l => l.CompletedAtUtc.UtcDateTime.Month == m).Sum(l => l.LineCostTotal)
                 - returnsInMonth.Sum(r => r.Cost);
-            var repairsInMonth = data.Repairs.Where(r => r.ModifiedAtUtc.UtcDateTime.Month == m).ToList();
+            var repairsInMonth = data.Repairs.Where(r => r.PaidAtUtc.UtcDateTime.Month == m).ToList();
             var whishInMonth = whish.Where(s => s.SaleDate.Month == m).ToList();
             var monthPos = posInMonth.Sum(s => s.TotalAmount) - returnsInMonth.Sum(r => r.Revenue);
             var monthRepair = repairsInMonth.Sum(r => r.Revenue);

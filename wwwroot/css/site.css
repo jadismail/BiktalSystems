@@ -7903,6 +7903,33 @@ body.bk-page-inventory .bk-main {
   font-weight: 700;
 }
 
+.bk-repair-pricing-field--profit {
+  flex: 0 1 7.25rem;
+  min-width: 6.75rem;
+}
+
+.bk-repair-pricing-field--profit .form-label {
+  color: var(--bk-muted);
+  font-weight: 650;
+}
+
+.bk-repair-profit {
+  min-height: 2.15rem;
+  display: flex;
+  align-items: center;
+  padding: 0.28rem 0.65rem;
+  border: 1px dashed var(--bk-border);
+  border-radius: var(--bk-radius);
+  background: transparent;
+  color: var(--bk-muted);
+  font-size: 0.92rem;
+  font-weight: 650;
+}
+
+.bk-repair-profit.is-negative {
+  color: var(--bk-danger);
+}
+
 .bk-repair-parts {
   padding: 1rem 1.15rem;
   border-radius: var(--bk-radius);

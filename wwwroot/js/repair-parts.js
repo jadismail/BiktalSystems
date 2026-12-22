@@ -120,7 +120,7 @@
             stockOk ? "" : "disabled"
           }>
             <span class="bk-combo-item-title">${escapeHtml(part.name)}</span>
-            <span class="bk-combo-item-sub">${escapeHtml(part.sku)} · ${formatMoney(part.cost)} · ${escapeHtml(stockLabel)}${extra}</span>
+            <span class="bk-combo-item-sub">${escapeHtml(part.sku)} · ${formatMoney(part.price)} · ${escapeHtml(stockLabel)}${extra}</span>
           </button>`;
         })
         .join("");

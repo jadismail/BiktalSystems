@@ -202,9 +202,17 @@
                                 </div>
                             </div>
                             <div class="bk-repair-pricing-field">
-                                <div class="form-label small fw-bold">Parts cost</div>
-                                <div class="bk-repair-parts-cost font-monospace" id="repair-parts-cost">
-                                    @(Model.PartsCost?.ToString("C", money) ?? "—")
+                                <div class="form-label small fw-bold">Parts Price</div>
+                                <div class="bk-repair-parts-cost font-monospace" id="repair-parts-price">
+                                    @(Model.PartsPrice?.ToString("C", money) ?? "—")
+                                </div>
+                            </div>
+                            <div class="bk-repair-pricing-field bk-repair-pricing-field--profit">
+                                <div class="form-label small">Profit</div>
+                                <div class="bk-repair-profit font-monospace @(Model.ProfitAmount is < 0m ? "is-negative" : null)"
+                                     id="repair-profit"
+                                     data-parts-cost="@(Model.PartsCost?.ToString("0.00", CultureInfo.InvariantCulture) ?? "0")">
+                                    @(Model.ProfitAmount?.ToString("C", money) ?? "—")
                                 </div>
                             </div>
                             <div class="bk-repair-pricing-action">
@@ -240,7 +248,7 @@
         <section class="bk-repair-parts mb-4" aria-label="Repair parts">
             <div class="bk-repair-parts-head">
                 <h2 class="bk-repair-section-title mb-0">Repair parts</h2>
-                <span class="bk-repair-parts-total font-monospace">@(Model.PartsCost?.ToString("C", money) ?? "$0.00")</span>
+                <span class="bk-repair-parts-total font-monospace">@(Model.PartsPrice?.ToString("C", money) ?? "$0.00")</span>
             </div>
             @if (!Model.PartsLocked)
             {
@@ -259,7 +267,7 @@
                     </div>
                     <div class="bk-combo-dd d-none" id="bk-repair-part-dd" role="listbox"></div>
                 </div>
-                <p class="form-text small mb-0 mt-1">Only items in the <strong>Repair Parts</strong> category can be added. Parts cost uses inventory cost and stock is updated when a part is added or removed.</p>
+                <p class="form-text small mb-0 mt-1">Only items in the <strong>Repair Parts</strong> category can be added. Parts Price uses inventory selling price, and stock is updated when a part is added or removed.</p>
             }
             else
             {
@@ -278,7 +286,7 @@
                         <div class="bk-repair-parts-line">
                             <div class="bk-repair-parts-line-main">
                                 <div class="fw-semibold">@part.ProductName</div>
-                                <div class="small text-muted font-monospace">@part.Sku · @part.UnitCost.ToString("C", money) each</div>
+                                <div class="small text-muted font-monospace">@part.Sku · @part.UnitPrice.ToString("C", money) each</div>
                             </div>
                             <div class="bk-repair-parts-line-qty">
                                 @if (!Model.PartsLocked)
@@ -301,7 +309,7 @@
                                             aria-label="Increase quantity">+</button>
                                 }
                             </div>
-                            <div class="bk-repair-parts-line-cost font-monospace">@part.LineCost.ToString("C", money)</div>
+                            <div class="bk-repair-parts-line-cost font-monospace">@part.LinePrice.ToString("C", money)</div>
                             @if (!Model.PartsLocked)
                             {
                                 <button type="button"
@@ -445,7 +453,7 @@
 
                 <div class="bk-repair-pay-actions">
                     <button type="submit" class="btn btn-primary fw-semibold" id="bk-repair-record-payment">Record payment</button>
-                    <span class="bk-repair-pay-hint">Cash + Whish + Debit must equal the quote before Delivered.</span>
+                    <span class="bk-repair-pay-hint">Partial cash or Whish updates the Accounts drawer. Insights count the repair only after the quote is fully paid.</span>
                 </div>
             </section>
         </fieldset>
@@ -458,7 +466,7 @@
         Model.Customers.Select(c => new { id = c.Id, name = c.Name, phone = c.Phone, email = c.Email, label = c.Label }),
         jsonCamel);
     var repairPartsJson = System.Text.Json.JsonSerializer.Serialize(
-        Model.RepairParts.Select(p => new { id = p.Id, name = p.Name, sku = p.Sku, barcode = p.Barcode, cost = p.Cost, stock = p.Stock }),
+        Model.RepairParts.Select(p => new { id = p.Id, name = p.Name, sku = p.Sku, barcode = p.Barcode, price = p.Price, stock = p.Stock }),
         jsonCamel);
     var selectedPartIdsJson = System.Text.Json.JsonSerializer.Serialize(
         Model.SelectedParts.Where(p => p.CatalogProductId is not null).Select(p => p.CatalogProductId),
@@ -528,6 +536,33 @@
     <script>
       document.addEventListener('DOMContentLoaded', function () {
         window.BiktalRepairParts?.init();
+
+        var quoteInput = document.getElementById('repair-estimated-price');
+        var profitEl = document.getElementById('repair-profit');
+        function parseMoney(raw) {
+          var text = String(raw ?? '').trim().replace(/,/g, '');
+          if (!text) return null;
+          var n = Number(text);
+          return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
+        }
+        function formatMoney(n) {
+          return n.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
+        }
+        function syncProfit() {
+          if (!quoteInput || !profitEl) return;
+          var quote = parseMoney(quoteInput.value);
+          if (quote === null) {
+            profitEl.textContent = '—';
+            profitEl.classList.remove('is-negative');
+            return;
+          }
+          var partsCost = Number(profitEl.getAttribute('data-parts-cost') || '0') || 0;
+          var profit = Math.round((quote - partsCost) * 100) / 100;
+          profitEl.textContent = formatMoney(profit);
+          profitEl.classList.toggle('is-negative', profit < 0);
+        }
+        quoteInput?.addEventListener('input', syncProfit);
+        quoteInput?.addEventListener('change', syncProfit);
       });
     </script>
     <script>

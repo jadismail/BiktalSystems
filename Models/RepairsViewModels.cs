@@ -111,6 +111,11 @@ public sealed class RepairTicketDetailViewModel
 
     public decimal? PartsCost { get; init; }
 
+    public decimal? PartsPrice =>
+        SelectedParts.Count == 0
+            ? null
+            : SelectedParts.Sum(p => p.LinePrice);
+
     public decimal AmountPaidCash { get; init; }
 
     public decimal AmountPaidWhish { get; init; }
@@ -140,6 +145,9 @@ public sealed class RepairTicketDetailViewModel
         && quote > 0m
         && AmountPaidTotal + 0.009m >= quote;
 
+    public decimal? ProfitAmount =>
+        EstimatedPrice is { } quote ? quote - (PartsCost ?? 0m) : null;
+
     public decimal? MarginAmount =>
         EstimatedPrice is { } rev && PartsCost is { } cost ? rev - cost : null;
 
@@ -165,6 +173,8 @@ public sealed class RepairPartOptionViewModel
 
     public decimal Cost { get; init; }
 
+    public decimal Price { get; init; }
+
     public int Stock { get; init; }
 }
 
@@ -183,6 +193,10 @@ public sealed class RepairTicketPartLineViewModel
     public decimal UnitCost { get; init; }
 
     public decimal LineCost { get; init; }
+
+    public decimal UnitPrice { get; init; }
+
+    public decimal LinePrice { get; init; }
 
     public bool StockConsumed { get; init; }
 }

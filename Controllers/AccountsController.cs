@@ -1,5 +1,6 @@
 using System.Globalization;
 using Biktal.Domain.Finance;
+using Biktal.Domain.Repairs;
 using Biktal.Infrastructure.Finance;
 using Biktal.Infrastructure.Identity;
 using Biktal.Infrastructure.Persistence;
@@ -22,17 +23,20 @@ public sealed class AccountsController : Controller
     private readonly ApplicationDbContext _db;
     private readonly CashboxSessionService _cashbox;
     private readonly WhishSaleHistoryStore _whishSales;
+    private readonly RepairTicketPaymentExtrasStore _repairPayments;
     private readonly UserManager<ApplicationUser> _userManager;
 
     public AccountsController(
         ApplicationDbContext db,
         CashboxSessionService cashbox,
         WhishSaleHistoryStore whishSales,
+        RepairTicketPaymentExtrasStore repairPayments,
         UserManager<ApplicationUser> userManager)
     {
         _db = db;
         _cashbox = cashbox;
         _whishSales = whishSales;
+        _repairPayments = repairPayments;
         _userManager = userManager;
     }
 
@@ -115,7 +119,8 @@ public sealed class AccountsController : Controller
         // (cashbox service only sees POS/repairs).
         var adjusted = await ApplyWhishToClosedSessionAsync(model.SessionId, cancellationToken);
         var debitAdjusted = await ApplyDebitPaymentsToClosedSessionAsync(model.SessionId, cancellationToken);
-        var snapshot = debitAdjusted ?? adjusted;
+        var repairAdjusted = await ApplyUndeliveredRepairPaymentsToClosedSessionAsync(model.SessionId, cancellationToken);
+        var snapshot = repairAdjusted ?? debitAdjusted ?? adjusted;
         if (snapshot is not null)
         {
             expectedCash = snapshot.ExpectedCash;
@@ -154,8 +159,13 @@ public sealed class AccountsController : Controller
             totals = await _cashbox.GetSessionPaymentTotalsAsync(openSession.Id, cancellationToken);
             var whish = await GetWhishContributionAsync(openSession.Id, cancellationToken);
             var debits = await GetDebitContributionAsync(openSession.OpenedAtUtc, openSession.ClosedAtUtc, cancellationToken);
-            var cashSales = CashboxSessionService.RoundMoney(totals.CashTotal + whish.CashUsd + debits.CashUsd);
-            var whishSales = CashboxSessionService.RoundMoney(totals.WhishTotal + whish.WhishUsd + debits.WhishUsd);
+            var repairs = await GetUndeliveredRepairContributionAsync(
+                openSession.Id,
+                openSession.OpenedAtUtc,
+                openSession.ClosedAtUtc,
+                cancellationToken);
+            var cashSales = CashboxSessionService.RoundMoney(totals.CashTotal + whish.CashUsd + debits.CashUsd + repairs.CashUsd);
+            var whishSales = CashboxSessionService.RoundMoney(totals.WhishTotal + whish.WhishUsd + debits.WhishUsd + repairs.WhishUsd);
             active = new CashboxActiveSessionViewModel
             {
                 Id = openSession.Id,
@@ -168,7 +178,7 @@ public sealed class AccountsController : Controller
                 WhishSalesTotal = whishSales,
                 ExpectedCash = CashboxSessionService.RoundMoney(openSession.OpeningCashFloat + cashSales),
                 ExpectedWhish = CashboxSessionService.RoundMoney(openSession.OpeningWhishBalance + whishSales),
-                SaleCount = totals.SaleCount + whish.SaleCount,
+                SaleCount = totals.SaleCount + whish.SaleCount + repairs.TicketCount,
                 OpenNotes = CashboxSessionActorNotes.ExtractUserNotes(openSession.OpenNotes)
             };
         }
@@ -365,6 +375,86 @@ public sealed class AccountsController : Controller
         session.CashVariance = CashboxSessionService.RoundMoney(session.CountedCash - session.ExpectedCash);
         session.WhishVariance = CashboxSessionService.RoundMoney(session.CountedWhish - session.ExpectedWhish);
         session.SaleCount += whish.SaleCount;
+        session.ModifiedAtUtc = DateTimeOffset.UtcNow;
+        await _db.SaveChangesAsync(cancellationToken);
+        return session;
+    }
+
+    private sealed record RepairCashboxContribution(decimal CashUsd, decimal WhishUsd, int TicketCount);
+
+    private async Task<RepairCashboxContribution> GetUndeliveredRepairContributionAsync(
+        Guid sessionId,
+        DateTimeOffset openedAtUtc,
+        DateTimeOffset? closedAtUtc,
+        CancellationToken cancellationToken)
+    {
+        var tickets = await _db.RepairTickets.AsNoTracking()
+            .Where(t => t.Status != RepairTicketStatus.Delivered
+                        && t.Status != RepairTicketStatus.Cancelled
+                        && (t.AmountPaidCash > 0m || t.AmountPaidWhish > 0m))
+            .Select(t => new
+            {
+                t.Id,
+                t.CashboxSessionId,
+                t.AmountPaidCash,
+                t.AmountPaidWhish,
+                t.ModifiedAtUtc,
+                t.CreatedAtUtc
+            })
+            .ToListAsync(cancellationToken);
+
+        if (tickets.Count == 0)
+            return new RepairCashboxContribution(0m, 0m, 0);
+
+        var extras = await _repairPayments.LoadAllAsync(cancellationToken);
+        decimal cash = 0m;
+        decimal whish = 0m;
+        var count = 0;
+
+        foreach (var ticket in tickets)
+        {
+            extras.TryGetValue(ticket.Id, out var extra);
+            var paidAt = extra.PaidAtUtc ?? ticket.ModifiedAtUtc ?? ticket.CreatedAtUtc;
+            var linkedToSession = ticket.CashboxSessionId == sessionId;
+            var paidDuringSession = ticket.CashboxSessionId is null
+                && paidAt >= openedAtUtc
+                && (closedAtUtc is not DateTimeOffset closed || paidAt <= closed);
+            if (!linkedToSession && !paidDuringSession)
+                continue;
+
+            cash += ticket.AmountPaidCash;
+            whish += ticket.AmountPaidWhish;
+            count++;
+        }
+
+        return new RepairCashboxContribution(
+            CashboxSessionService.RoundMoney(cash),
+            CashboxSessionService.RoundMoney(whish),
+            count);
+    }
+
+    private async Task<CashboxSession?> ApplyUndeliveredRepairPaymentsToClosedSessionAsync(
+        Guid sessionId,
+        CancellationToken cancellationToken)
+    {
+        var session = await _db.CashboxSessions.FirstOrDefaultAsync(s => s.Id == sessionId, cancellationToken);
+        if (session is null || session.Status != CashboxSessionStatus.Closed)
+            return null;
+
+        var repairs = await GetUndeliveredRepairContributionAsync(
+            session.Id,
+            session.OpenedAtUtc,
+            session.ClosedAtUtc,
+            cancellationToken);
+        if (repairs.TicketCount == 0 && repairs.CashUsd == 0m && repairs.WhishUsd == 0m)
+            return session;
+
+        session.CashSalesTotal = CashboxSessionService.RoundMoney(session.CashSalesTotal + repairs.CashUsd);
+        session.WhishSalesTotal = CashboxSessionService.RoundMoney(session.WhishSalesTotal + repairs.WhishUsd);
+        session.ExpectedCash = CashboxSessionService.RoundMoney(session.OpeningCashFloat + session.CashSalesTotal);
+        session.ExpectedWhish = CashboxSessionService.RoundMoney(session.OpeningWhishBalance + session.WhishSalesTotal);
+        session.CashVariance = CashboxSessionService.RoundMoney(session.CountedCash - session.ExpectedCash);
+        session.WhishVariance = CashboxSessionService.RoundMoney(session.CountedWhish - session.ExpectedWhish);
         session.ModifiedAtUtc = DateTimeOffset.UtcNow;
         await _db.SaveChangesAsync(cancellationToken);
         return session;

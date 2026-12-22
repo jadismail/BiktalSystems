@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Biktal.WebMVC.Services;
 
 /// <summary>
-/// Persists repair debit draft fields that are not yet on the domain <c>RepairTicket</c> type.
+/// Persists repair payment fields that are not yet on the domain <c>RepairTicket</c> type.
 /// Columns live on <c>RepairTickets</c>; EF ignores them because they are unmapped.
 /// </summary>
 public sealed class RepairTicketPaymentExtrasStore
@@ -22,6 +22,27 @@ public sealed class RepairTicketPaymentExtrasStore
             """
             ALTER TABLE "RepairTickets" ADD COLUMN IF NOT EXISTS "AmountPaidDebit" numeric NOT NULL DEFAULT 0;
             ALTER TABLE "RepairTickets" ADD COLUMN IF NOT EXISTS "PaymentCrmCustomerId" uuid NULL;
+            ALTER TABLE "RepairTickets" ADD COLUMN IF NOT EXISTS "PaidAtUtc" timestamp with time zone NULL;
+            """,
+            cancellationToken);
+
+        await _db.Database.ExecuteSqlRawAsync(
+            """
+            UPDATE "RepairTickets"
+            SET "PaidAtUtc" = COALESCE("ModifiedAtUtc", "CreatedAtUtc")
+            WHERE "PaidAtUtc" IS NULL
+              AND "EstimatedPrice" IS NOT NULL
+              AND "EstimatedPrice" > 0
+              AND ("AmountPaidCash" + "AmountPaidWhish" + COALESCE("AmountPaidDebit", 0)) + 0.009 >= "EstimatedPrice";
+
+            UPDATE "RepairTickets"
+            SET "PaidAtUtc" = NULL
+            WHERE "PaidAtUtc" IS NOT NULL
+              AND (
+                    "EstimatedPrice" IS NULL
+                    OR "EstimatedPrice" <= 0
+                    OR ("AmountPaidCash" + "AmountPaidWhish" + COALESCE("AmountPaidDebit", 0)) + 0.009 < "EstimatedPrice"
+                  );
             """,
             cancellationToken);
     }
@@ -32,7 +53,9 @@ public sealed class RepairTicketPaymentExtrasStore
 
         var rows = await _db.Database
             .SqlQuery<RepairTicketPaymentExtrasRow>($"""
-                SELECT "AmountPaidDebit" AS "AmountPaidDebit", "PaymentCrmCustomerId" AS "PaymentCrmCustomerId"
+                SELECT "AmountPaidDebit" AS "AmountPaidDebit",
+                       "PaymentCrmCustomerId" AS "PaymentCrmCustomerId",
+                       "PaidAtUtc" AS "PaidAtUtc"
                 FROM "RepairTickets"
                 WHERE "Id" = {ticketId}
                 """)
@@ -42,7 +65,27 @@ public sealed class RepairTicketPaymentExtrasStore
         if (row is null)
             return RepairTicketPaymentExtras.Empty;
 
-        return new RepairTicketPaymentExtras(row.AmountPaidDebit, row.PaymentCrmCustomerId);
+        return new RepairTicketPaymentExtras(row.AmountPaidDebit, row.PaymentCrmCustomerId, row.PaidAtUtc);
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, RepairTicketPaymentExtras>> LoadAllAsync(
+        CancellationToken cancellationToken = default)
+    {
+        await EnsureSchemaAsync(cancellationToken);
+
+        var rows = await _db.Database
+            .SqlQuery<RepairTicketPaymentExtrasAllRow>($"""
+                SELECT "Id" AS "Id",
+                       "AmountPaidDebit" AS "AmountPaidDebit",
+                       "PaymentCrmCustomerId" AS "PaymentCrmCustomerId",
+                       "PaidAtUtc" AS "PaidAtUtc"
+                FROM "RepairTickets"
+                """)
+            .ToListAsync(cancellationToken);
+
+        return rows.ToDictionary(
+            r => r.Id,
+            r => new RepairTicketPaymentExtras(r.AmountPaidDebit, r.PaymentCrmCustomerId, r.PaidAtUtc));
     }
 
     public async Task SaveAsync(
@@ -64,14 +107,42 @@ public sealed class RepairTicketPaymentExtrasStore
             cancellationToken);
     }
 
+    public async Task StampPaidAtAsync(
+        Guid ticketId,
+        DateTimeOffset? paidAtUtc,
+        CancellationToken cancellationToken = default)
+    {
+        await EnsureSchemaAsync(cancellationToken);
+
+        await _db.Database.ExecuteSqlAsync(
+            $"""
+            UPDATE "RepairTickets"
+            SET "PaidAtUtc" = {paidAtUtc}
+            WHERE "Id" = {ticketId}
+            """,
+            cancellationToken);
+    }
+
     private sealed class RepairTicketPaymentExtrasRow
     {
         public decimal AmountPaidDebit { get; set; }
         public Guid? PaymentCrmCustomerId { get; set; }
+        public DateTimeOffset? PaidAtUtc { get; set; }
+    }
+
+    private sealed class RepairTicketPaymentExtrasAllRow
+    {
+        public Guid Id { get; set; }
+        public decimal AmountPaidDebit { get; set; }
+        public Guid? PaymentCrmCustomerId { get; set; }
+        public DateTimeOffset? PaidAtUtc { get; set; }
     }
 }
 
-public readonly record struct RepairTicketPaymentExtras(decimal AmountPaidDebit, Guid? PaymentCrmCustomerId)
+public readonly record struct RepairTicketPaymentExtras(
+    decimal AmountPaidDebit,
+    Guid? PaymentCrmCustomerId,
+    DateTimeOffset? PaidAtUtc)
 {
-    public static RepairTicketPaymentExtras Empty => new(0m, null);
+    public static RepairTicketPaymentExtras Empty => new(0m, null, null);
 }

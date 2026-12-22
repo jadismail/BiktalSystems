@@ -34,6 +34,8 @@ public sealed class RepairTicketPartsService
                 "Quantity" integer NOT NULL,
                 "UnitCost" numeric(18,2) NOT NULL,
                 "LineCost" numeric(18,2) NOT NULL,
+                "UnitPrice" numeric(18,2) NOT NULL DEFAULT 0,
+                "LinePrice" numeric(18,2) NOT NULL DEFAULT 0,
                 "StockConsumed" boolean NOT NULL DEFAULT TRUE,
                 "CreatedAtUtc" timestamp with time zone NOT NULL,
                 CONSTRAINT "PK_RepairTicketParts" PRIMARY KEY ("Id"),
@@ -42,6 +44,26 @@ public sealed class RepairTicketPartsService
             );
             CREATE INDEX IF NOT EXISTS "IX_RepairTicketParts_RepairTicketId"
                 ON "RepairTicketParts" ("RepairTicketId");
+            """,
+            cancellationToken);
+
+        await _db.Database.ExecuteSqlRawAsync(
+            """
+            ALTER TABLE "RepairTicketParts" ADD COLUMN IF NOT EXISTS "UnitPrice" numeric(18,2) NOT NULL DEFAULT 0;
+            ALTER TABLE "RepairTicketParts" ADD COLUMN IF NOT EXISTS "LinePrice" numeric(18,2) NOT NULL DEFAULT 0;
+            UPDATE "RepairTicketParts" AS rtp
+            SET "UnitPrice" = ROUND(COALESCE(cp."Price", rtp."UnitCost"), 2),
+                "LinePrice" = ROUND(COALESCE(cp."Price", rtp."UnitCost") * rtp."Quantity", 2)
+            FROM "CatalogProducts" AS cp
+            WHERE rtp."CatalogProductId" = cp."Id"
+              AND rtp."UnitPrice" = 0
+              AND rtp."LinePrice" = 0;
+            UPDATE "RepairTicketParts"
+            SET "UnitPrice" = "UnitCost",
+                "LinePrice" = "LineCost"
+            WHERE "CatalogProductId" IS NULL
+              AND "UnitPrice" = 0
+              AND "LinePrice" = 0;
             """,
             cancellationToken);
 
@@ -86,6 +108,7 @@ public sealed class RepairTicketPartsService
                 Sku = p.Sku,
                 Barcode = p.Barcode,
                 Cost = p.Cost,
+                Price = p.Price,
                 Stock = p.StockQuantity
             })
             .ToListAsync(cancellationToken);
@@ -106,6 +129,8 @@ public sealed class RepairTicketPartsService
                        "Quantity" AS "Quantity",
                        "UnitCost" AS "UnitCost",
                        "LineCost" AS "LineCost",
+                       "UnitPrice" AS "UnitPrice",
+                       "LinePrice" AS "LinePrice",
                        "StockConsumed" AS "StockConsumed"
                 FROM "RepairTicketParts"
                 WHERE "RepairTicketId" = {ticketId}
@@ -122,6 +147,8 @@ public sealed class RepairTicketPartsService
             Quantity = r.Quantity,
             UnitCost = r.UnitCost,
             LineCost = r.LineCost,
+            UnitPrice = r.UnitPrice,
+            LinePrice = r.LinePrice,
             StockConsumed = r.StockConsumed
         }).ToList();
     }
@@ -292,7 +319,11 @@ public sealed class RepairTicketPartsService
         var currentQty = existing?.Quantity ?? 0;
         var delta = quantity - currentQty;
         var unitCost = existing?.UnitCost ?? decimal.Round(product.Cost, 2, MidpointRounding.AwayFromZero);
+        var unitPrice = existing is { UnitPrice: > 0m }
+            ? existing.UnitPrice
+            : decimal.Round(product.Price, 2, MidpointRounding.AwayFromZero);
         var nextLineCost = decimal.Round(unitCost * quantity, 2, MidpointRounding.AwayFromZero);
+        var nextLinePrice = decimal.Round(unitPrice * quantity, 2, MidpointRounding.AwayFromZero);
         var otherCost = (await LoadLinesAsync(ticket.Id, cancellationToken))
             .Where(l => existing is null || l.Id != existing.Id)
             .Sum(l => l.LineCost);
@@ -333,9 +364,9 @@ public sealed class RepairTicketPartsService
             await _db.Database.ExecuteSqlAsync(
                 $"""
                 INSERT INTO "RepairTicketParts"
-                    ("Id", "RepairTicketId", "CatalogProductId", "Sku", "ProductName", "Quantity", "UnitCost", "LineCost", "StockConsumed", "CreatedAtUtc")
+                    ("Id", "RepairTicketId", "CatalogProductId", "Sku", "ProductName", "Quantity", "UnitCost", "LineCost", "UnitPrice", "LinePrice", "StockConsumed", "CreatedAtUtc")
                 VALUES
-                    ({lineId}, {ticket.Id}, {product.Id}, {product.Sku}, {product.Name}, {quantity}, {unitCost}, {nextLineCost}, {consumed}, {now})
+                    ({lineId}, {ticket.Id}, {product.Id}, {product.Sku}, {product.Name}, {quantity}, {unitCost}, {nextLineCost}, {unitPrice}, {nextLinePrice}, {consumed}, {now})
                 """,
                 cancellationToken);
         }
@@ -346,6 +377,8 @@ public sealed class RepairTicketPartsService
                 UPDATE "RepairTicketParts"
                 SET "Quantity" = {quantity},
                     "LineCost" = {nextLineCost},
+                    "UnitPrice" = {unitPrice},
+                    "LinePrice" = {nextLinePrice},
                     "StockConsumed" = {consumeStock || existing.StockConsumed}
                 WHERE "Id" = {existing.Id}
                 """,
@@ -424,6 +457,8 @@ public sealed class RepairTicketPartsService
         public int Quantity { get; set; }
         public decimal UnitCost { get; set; }
         public decimal LineCost { get; set; }
+        public decimal UnitPrice { get; set; }
+        public decimal LinePrice { get; set; }
         public bool StockConsumed { get; set; }
     }
 }

@@ -1,7 +1,9 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using Biktal.Domain.Crm;
+using Biktal.Domain.Finance;
 using Biktal.Domain.Repairs;
+using Biktal.Infrastructure.Finance;
 using Biktal.Infrastructure.Persistence;
 using Biktal.WebMVC.Models;
 using Biktal.WebMVC.Security;
@@ -22,19 +24,22 @@ public sealed class RepairsController : Controller
     private readonly RepairTicketPaymentExtrasStore _paymentExtras;
     private readonly RepairTicketPartsService _repairParts;
     private readonly CancelledRepairCleanupService _cancelledCleanup;
+    private readonly CashboxSessionService _cashbox;
 
     public RepairsController(
         ApplicationDbContext db,
         RepairDeliveryOrchestrator repairDelivery,
         RepairTicketPaymentExtrasStore paymentExtras,
         RepairTicketPartsService repairParts,
-        CancelledRepairCleanupService cancelledCleanup)
+        CancelledRepairCleanupService cancelledCleanup,
+        CashboxSessionService cashbox)
     {
         _db = db;
         _repairDelivery = repairDelivery;
         _paymentExtras = paymentExtras;
         _repairParts = repairParts;
         _cancelledCleanup = cancelledCleanup;
+        _cashbox = cashbox;
     }
 
     [HttpGet]
@@ -445,11 +450,32 @@ public sealed class RepairsController : Controller
             return RedirectToAction(nameof(Ticket), new { id });
         }
 
+        var previousExtras = await _paymentExtras.LoadAsync(id, cancellationToken);
+        var previousPaid = ticket.AmountPaidCash + ticket.AmountPaidWhish + previousExtras.AmountPaidDebit;
+        var previousQuote = ticket.EstimatedPrice ?? 0m;
+        var previousFullyPaid = previousQuote > 0m && previousPaid + 0.009m >= previousQuote;
+        var newPaid = paidCash + paidWhish + paidDebit;
+        var newQuote = price ?? 0m;
+        var fullyPaid = newQuote > 0m && newPaid + 0.009m >= newQuote;
+        var now = DateTimeOffset.UtcNow;
+
         ticket.EstimatedPrice = price;
         ticket.AmountPaidCash = paidCash;
         ticket.AmountPaidWhish = paidWhish;
         if (ticket.Status != RepairTicketStatus.Cancelled)
-            ticket.ModifiedAtUtc = DateTimeOffset.UtcNow;
+            ticket.ModifiedAtUtc = now;
+
+        if (paidCash + paidWhish > 0m)
+        {
+            var openSession = await _cashbox.GetOpenSessionAsync(cancellationToken);
+            if (openSession is not null)
+                ticket.CashboxSessionId = openSession.Id;
+        }
+        else if (ticket.JournalEntryId is null)
+        {
+            ticket.CashboxSessionId = null;
+        }
+
         await _db.SaveChangesAsync(cancellationToken);
 
         await _paymentExtras.SaveAsync(
@@ -457,6 +483,13 @@ public sealed class RepairsController : Controller
             paidDebit,
             paidDebit > 0m ? paymentCrmCustomerId : null,
             cancellationToken);
+
+        DateTimeOffset? paidAt = previousExtras.PaidAtUtc;
+        if (!fullyPaid)
+            paidAt = null;
+        else if (!previousFullyPaid || paidAt is null)
+            paidAt = now;
+        await _paymentExtras.StampPaidAtAsync(id, paidAt, cancellationToken);
 
         var money = CultureInfo.GetCultureInfo("en-US");
         if (price is null && ticket.PartsCost is null && paidCash == 0m && paidWhish == 0m && paidDebit == 0m)
