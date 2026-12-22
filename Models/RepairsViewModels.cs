@@ -134,6 +134,12 @@ public sealed class RepairTicketDetailViewModel
 
     public decimal AmountPaidTotal => AmountPaidCash + AmountPaidWhish + AmountPaidDebit;
 
+    public bool IsFullyPaid =>
+        Status != RepairTicketStatus.Cancelled
+        && EstimatedPrice is { } quote
+        && quote > 0m
+        && AmountPaidTotal + 0.009m >= quote;
+
     public decimal? MarginAmount =>
         EstimatedPrice is { } rev && PartsCost is { } cost ? rev - cost : null;
 

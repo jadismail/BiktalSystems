@@ -56,7 +56,7 @@
         </div>
     }
 
-    <header class="bk-repair-head mb-3">
+    <header class="bk-repair-head mb-3@(Model.IsFullyPaid ? " bk-repair-head--paid" : null)">
         <div class="bk-repair-head-main">
             <h1 class="bk-repair-name mb-0">@Model.CustomerName</h1>
             <div class="bk-repair-identity">
@@ -74,6 +74,10 @@
                 </div>
             </div>
         </div>
+        @if (Model.IsFullyPaid)
+        {
+            <div class="bk-repair-paid-mark" role="img" aria-label="Paid in full">PAID</div>
+        }
         <div class="bk-repair-head-side">
             <section class="bk-repair-quote" aria-label="Customer quote">
                 <div class="bk-repair-quote-label">Customer quote</div>
