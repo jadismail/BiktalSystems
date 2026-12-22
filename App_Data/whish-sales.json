@@ -387,5 +387,31 @@
     "cost": 0,
     "soldBy": "Administrator",
     "isMerchandiseSale": false
+  },
+  {
+    "id": "2ab1596c-796a-45ef-ad73-693003fe89af",
+    "soldAtUtc": "2026-12-22T08:04:32.726768Z",
+    "saleDate": "2026-12-22",
+    "provider": "Balance",
+    "amountKey": "balance:carry",
+    "label": "Carried over balance",
+    "currency": "USD",
+    "amount": 269.2,
+    "cost": 0,
+    "soldBy": "Administrator",
+    "isMerchandiseSale": false
+  },
+  {
+    "id": "47303add-6044-455e-a687-64c0e1cdd2bf",
+    "soldAtUtc": "2026-12-22T08:04:32.726768Z",
+    "saleDate": "2026-12-22",
+    "provider": "Balance",
+    "amountKey": "balance:carry",
+    "label": "Carried over balance",
+    "currency": "LBP",
+    "amount": 3480315,
+    "cost": 0,
+    "soldBy": "Administrator",
+    "isMerchandiseSale": false
   }
 ]
