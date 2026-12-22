@@ -7807,6 +7807,40 @@ body.bk-page-inventory .bk-main {
   color: color-mix(in srgb, var(--bk-accent-2) 55%, var(--bk-text));
 }
 
+.bk-repair-quote--due {
+  border-color: color-mix(in srgb, #d97706 40%, var(--bk-border));
+  background: linear-gradient(
+    160deg,
+    color-mix(in srgb, #d97706 12%, var(--bk-surface)),
+    var(--bk-surface)
+  );
+}
+
+.bk-repair-quote--due .bk-repair-quote-value {
+  color: #b45309;
+}
+
+.bk-repair-quote--settled {
+  border-color: color-mix(in srgb, #198754 35%, var(--bk-border));
+  background: linear-gradient(
+    160deg,
+    color-mix(in srgb, #198754 12%, var(--bk-surface)),
+    var(--bk-surface)
+  );
+}
+
+.bk-repair-quote--settled .bk-repair-quote-value {
+  color: #157347;
+}
+
+[data-theme="dark"] .bk-repair-quote--due .bk-repair-quote-value {
+  color: #f0b45a;
+}
+
+[data-theme="dark"] .bk-repair-quote--settled .bk-repair-quote-value {
+  color: #75d69a;
+}
+
 .bk-repair-secondary {
   display: flex;
   flex-wrap: wrap;

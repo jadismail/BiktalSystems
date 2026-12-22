@@ -79,10 +79,10 @@
             <div class="bk-repair-paid-mark" role="img" aria-label="Paid in full">PAID</div>
         }
         <div class="bk-repair-head-side">
-            <section class="bk-repair-quote" aria-label="Customer quote">
-                <div class="bk-repair-quote-label">Customer quote</div>
+            <section class="bk-repair-quote @(Model.IsFullyPaid ? "bk-repair-quote--settled" : Model.AmountDue > 0m ? "bk-repair-quote--due" : null)" aria-label="Due amount">
+                <div class="bk-repair-quote-label">Due</div>
                 <div class="bk-repair-quote-value">
-                    @(Model.EstimatedPrice is { } quote ? quote.ToString("C", money) : "—")
+                    @(Model.EstimatedPrice is { } quote && quote > 0m ? Model.AmountDue.ToString("C", money) : "—")
                 </div>
             </section>
             @if (Model.IsPostedToAccounts)
