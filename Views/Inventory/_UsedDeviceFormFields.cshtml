@@ -29,13 +29,22 @@
     </div>
     <div class="col-md-4">
         <label asp-for="Brand" class="form-label small fw-bold"></label>
-        <input asp-for="Brand" class="form-control" list="bk-used-brand-list" placeholder="Optional" autocomplete="off" />
-        <datalist id="bk-used-brand-list">
-            @foreach (var brand in Model.BrandOptions)
-            {
-                <option value="@brand"></option>
-            }
-        </datalist>
+        @if (Model.BrandOptions.Count == 0)
+        {
+            <select class="form-select" disabled aria-disabled="true">
+                <option>No brands — add under Inventory → Brands (optional)</option>
+            </select>
+        }
+        else
+        {
+            <select asp-for="Brand" class="form-select" data-bk-searchable data-bk-search-placeholder="Search brands…">
+                <option value="">No brand</option>
+                @foreach (var brand in Model.BrandOptions)
+                {
+                    <option value="@brand.Name">@brand.Name</option>
+                }
+            </select>
+        }
         <span asp-validation-for="Brand" class="text-danger small"></span>
     </div>
 

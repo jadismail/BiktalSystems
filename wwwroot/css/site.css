@@ -6586,6 +6586,8 @@ body.bk-page-inventory .bk-main {
 #bk-new-repair-modal .bk-combo-dd.is-fixed,
 #bk-add-product-modal .bk-combo-dd.is-fixed,
 #bk-edit-product-modal .bk-combo-dd.is-fixed,
+#bk-add-repair-part-modal .bk-combo-dd.is-fixed,
+#bk-add-used-device-modal .bk-combo-dd.is-fixed,
 .bk-combo-dd.is-fixed {
   position: fixed;
   right: auto;

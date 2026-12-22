@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using Biktal.Domain.Inventory;
 using Biktal.WebMVC.Services;
 using Microsoft.AspNetCore.Mvc.ModelBinding.Validation;
 
@@ -136,7 +137,7 @@ public sealed class UsedDeviceFormModel : IValidatableObject
     public UsedDeviceStatus Status { get; set; } = UsedDeviceStatus.InStock;
 
     [ValidateNever]
-    public IReadOnlyList<string> BrandOptions { get; set; } = Array.Empty<string>();
+    public IReadOnlyList<CatalogBrand> BrandOptions { get; set; } = Array.Empty<CatalogBrand>();
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {

@@ -2671,7 +2671,7 @@ public sealed class InventoryController : Controller
         ViewData["ModuleSubtitle"] = "Update condition, history, or reprint the barcode label.";
         ViewData["StoreDisplayName"] = await LoadStoreDisplayNameAsync(cancellationToken);
 
-        return View("UsedDeviceForm", ToUsedDeviceForm(device, await LoadUsedDeviceBrandOptionsAsync(cancellationToken)));
+        return View("UsedDeviceForm", ToUsedDeviceForm(device, IncludeUsedDeviceBrand(await LoadOrderedBrandsAsync(cancellationToken), device.Brand)));
     }
 
     [HttpGet]
@@ -2709,10 +2709,34 @@ public sealed class InventoryController : Controller
             : "Capture condition, history, and print a barcode label.";
         ViewData["StoreDisplayName"] = await LoadStoreDisplayNameAsync(cancellationToken);
 
-        model.BrandOptions = await LoadUsedDeviceBrandOptionsAsync(cancellationToken);
+        model.BrandOptions = await LoadOrderedBrandsAsync(cancellationToken);
         model.Barcode = (model.Barcode ?? string.Empty).Trim().ToUpperInvariant();
         model.Name = (model.Name ?? string.Empty).Trim();
         model.Brand = string.IsNullOrWhiteSpace(model.Brand) ? null : model.Brand.Trim();
+
+        if (!string.IsNullOrWhiteSpace(model.Brand))
+        {
+            var catalogBrand = model.BrandOptions.FirstOrDefault(b =>
+                string.Equals(b.Name, model.Brand, StringComparison.OrdinalIgnoreCase));
+            if (catalogBrand is not null)
+            {
+                model.Brand = catalogBrand.Name;
+            }
+            else
+            {
+                var existingBrand = isEdit
+                    ? (await _usedDevices.GetByIdAsync(model.DeviceId!.Value, cancellationToken))?.Brand
+                    : null;
+                if (!string.Equals(existingBrand, model.Brand, StringComparison.OrdinalIgnoreCase))
+                {
+                    ModelState.AddModelError(nameof(model.Brand), "Select a brand from the list only.");
+                }
+                else
+                {
+                    model.BrandOptions = IncludeUsedDeviceBrand(model.BrandOptions, model.Brand);
+                }
+            }
+        }
         model.Storage = string.IsNullOrWhiteSpace(model.Storage) ? null : model.Storage.Trim();
         model.PreviousUserName = string.IsNullOrWhiteSpace(model.PreviousUserName) ? null : model.PreviousUserName.Trim();
         model.IssuesOrChanges = string.IsNullOrWhiteSpace(model.IssuesOrChanges) ? null : model.IssuesOrChanges.Trim();
@@ -2839,7 +2863,7 @@ public sealed class InventoryController : Controller
         var inStock = devices.Where(d => d.Status == UsedDeviceStatus.InStock).ToList();
         var soldCount = devices.Count(d => d.Status == UsedDeviceStatus.Sold);
         var activeCount = devices.Count(d => d.Status != UsedDeviceStatus.Sold);
-        var brandOptions = await LoadUsedDeviceBrandOptionsAsync(cancellationToken);
+        var brandOptions = await LoadOrderedBrandsAsync(cancellationToken);
 
         newDevice ??= new UsedDeviceFormModel
         {
@@ -2897,7 +2921,7 @@ public sealed class InventoryController : Controller
         ModifiedAtUtc = d.ModifiedAtUtc
     };
 
-    private static UsedDeviceFormModel ToUsedDeviceForm(UsedDeviceRecord d, IReadOnlyList<string> brandOptions) => new()
+    private static UsedDeviceFormModel ToUsedDeviceForm(UsedDeviceRecord d, IReadOnlyList<CatalogBrand> brandOptions) => new()
     {
         DeviceId = d.Id,
         Kind = d.Kind,
@@ -2953,25 +2977,16 @@ public sealed class InventoryController : Controller
         }
     }
 
-    private async Task<IReadOnlyList<string>> LoadUsedDeviceBrandOptionsAsync(CancellationToken cancellationToken)
+    private static IReadOnlyList<CatalogBrand> IncludeUsedDeviceBrand(IReadOnlyList<CatalogBrand> brands, string? brand)
     {
-        var fromCatalog = await _db.CatalogBrands.AsNoTracking()
-            .OrderBy(b => b.SortOrder)
-            .ThenBy(b => b.Name)
-            .Select(b => b.Name)
-            .ToListAsync(cancellationToken);
+        if (string.IsNullOrWhiteSpace(brand))
+            return brands;
 
-        var fromDevices = (await _usedDevices.GetAllAsync(cancellationToken))
-            .Select(d => d.Brand)
-            .Where(b => !string.IsNullOrWhiteSpace(b))
-            .Select(b => b!.Trim())
-            .Distinct(StringComparer.OrdinalIgnoreCase);
+        var name = brand.Trim();
+        if (brands.Any(b => string.Equals(b.Name, name, StringComparison.OrdinalIgnoreCase)))
+            return brands;
 
-        return fromCatalog
-            .Concat(fromDevices)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
-            .ToList();
+        return brands.Append(new CatalogBrand { Name = name }).ToList();
     }
 
     private async Task<string> AllocateUsedDeviceBarcodeAsync(CancellationToken cancellationToken)

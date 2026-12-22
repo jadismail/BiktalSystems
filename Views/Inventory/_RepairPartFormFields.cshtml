@@ -11,13 +11,22 @@
     </div>
     <div class="col-md-4">
         <label asp-for="BrandId" class="form-label small fw-bold"></label>
-        <select asp-for="BrandId" class="form-select">
-            <option value="">Optional</option>
-            @foreach (var brand in Model.BrandOptions)
-            {
-                <option value="@brand.Id">@brand.Name</option>
-            }
-        </select>
+        @if (Model.BrandOptions.Count == 0)
+        {
+            <select class="form-select" disabled aria-disabled="true">
+                <option>No brands — add under Inventory → Brands (optional)</option>
+            </select>
+        }
+        else
+        {
+            <select asp-for="BrandId" class="form-select" data-bk-searchable data-bk-search-placeholder="Search brands…">
+                <option value="">No brand</option>
+                @foreach (var brand in Model.BrandOptions)
+                {
+                    <option value="@brand.Id">@brand.Name</option>
+                }
+            </select>
+        }
         <span asp-validation-for="BrandId" class="text-danger small"></span>
     </div>
 
