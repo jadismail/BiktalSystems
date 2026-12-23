@@ -24,15 +24,18 @@ public sealed class RepairDeliveryOrchestrator
     private readonly ApplicationDbContext _db;
     private readonly RepairDeliveryPostingService _cashWhishDelivery;
     private readonly RepairTicketPaymentExtrasStore _extras;
+    private readonly RepairDebitAccountService _repairDebits;
 
     public RepairDeliveryOrchestrator(
         ApplicationDbContext db,
         RepairDeliveryPostingService cashWhishDelivery,
-        RepairTicketPaymentExtrasStore extras)
+        RepairTicketPaymentExtrasStore extras,
+        RepairDebitAccountService repairDebits)
     {
         _db = db;
         _cashWhishDelivery = cashWhishDelivery;
         _extras = extras;
+        _repairDebits = repairDebits;
     }
 
     public async Task<RepairDeliveryOrchestratorResult> DeliverAsync(
@@ -61,9 +64,44 @@ public sealed class RepairDeliveryOrchestrator
                 .Select(t => t.CashboxSessionId)
                 .FirstOrDefaultAsync(cancellationToken);
 
+            var debitTicket = await _db.RepairTickets.FirstOrDefaultAsync(t => t.Id == ticketId, cancellationToken);
+            var previousExtras = await _extras.LoadAsync(ticketId, cancellationToken);
+            var clearedDebit = false;
+            if (debitTicket is not null && (previousExtras.DebitPlanId is not null || previousExtras.AmountPaidDebit > 0m))
+            {
+                var cleared = await _repairDebits.SyncAsync(debitTicket, 0m, null, cancellationToken);
+                if (!cleared.Success)
+                    return RepairDeliveryOrchestratorResult.Fail(cleared.Error ?? "Could not clear the repair debit.");
+                await _db.SaveChangesAsync(cancellationToken);
+                await _extras.SaveDebitLinkAsync(ticketId, null, null, null, false, cancellationToken);
+                clearedDebit = true;
+            }
+
             var plain = await _cashWhishDelivery.DeliverAsync(ticketId, cash, whish, cancellationToken);
             if (!plain.Success)
+            {
+                if (clearedDebit && debitTicket is not null && previousExtras.AmountPaidDebit > 0m)
+                {
+                    var restored = await _repairDebits.SyncAsync(
+                        debitTicket,
+                        previousExtras.AmountPaidDebit,
+                        previousExtras.PaymentCrmCustomerId,
+                        cancellationToken);
+                    if (restored.Success)
+                    {
+                        await _db.SaveChangesAsync(cancellationToken);
+                        await _extras.SaveDebitLinkAsync(
+                            ticketId,
+                            restored.PlanId,
+                            restored.ScheduleItemId,
+                            restored.JournalEntryId,
+                            restored.JournalStandalone,
+                            cancellationToken);
+                    }
+                }
+
                 return RepairDeliveryOrchestratorResult.Fail(plain.Error ?? "Could not deliver repair.");
+            }
 
             await _extras.SaveAsync(ticketId, 0m, null, cancellationToken);
             await StampPaidAtIfNeededAsync(ticketId, cancellationToken);
@@ -137,8 +175,17 @@ public sealed class RepairDeliveryOrchestrator
         var today = DateOnly.FromDateTime(now.UtcDateTime);
         var journalId = Guid.NewGuid();
         var journalReference = await AllocateRepairJournalReferenceAsync(cancellationToken);
-        var planId = Guid.NewGuid();
-        var planNumber = await AllocatePlanNumberAsync(cancellationToken);
+        await using var tx = await _db.Database.BeginTransactionAsync(cancellationToken);
+        var debitSync = await _repairDebits.SyncAsync(ticket, debit, customer.Id, cancellationToken);
+        if (!debitSync.Success || debitSync.PlanId is null)
+        {
+            await tx.RollbackAsync(cancellationToken);
+            return RepairDeliveryOrchestratorResult.Fail(debitSync.Error ?? "Could not add this debit to the Debit account.");
+        }
+
+        var planId = debitSync.PlanId.Value;
+        var planNumber = debitSync.PlanNumber ?? string.Empty;
+        var debitAlreadyJournaled = debitSync.JournalStandalone && debitSync.JournalEntryId is not null;
 
         var journalLines = new List<JournalEntryLine>();
         var sort = 0;
@@ -171,27 +218,34 @@ public sealed class RepairDeliveryOrchestrator
             });
         }
 
-        journalLines.Add(new JournalEntryLine
+        if (!debitAlreadyJournaled)
         {
-            Id = Guid.NewGuid(),
-            JournalEntryId = journalId,
-            GeneralLedgerAccountId = arAccount.Id,
-            SortOrder = sort++,
-            LineMemo = "Debit — " + ticket.TicketNumber,
-            DebitAmount = debit,
-            CreditAmount = 0m
-        });
+            journalLines.Add(new JournalEntryLine
+            {
+                Id = Guid.NewGuid(),
+                JournalEntryId = journalId,
+                GeneralLedgerAccountId = arAccount.Id,
+                SortOrder = sort++,
+                LineMemo = "Debit — " + ticket.TicketNumber,
+                DebitAmount = debit,
+                CreditAmount = 0m
+            });
+        }
 
-        journalLines.Add(new JournalEntryLine
+        var deliveryRevenue = debitAlreadyJournaled ? RoundMoney(cash + whish) : paid;
+        if (deliveryRevenue > 0m)
         {
-            Id = Guid.NewGuid(),
-            JournalEntryId = journalId,
-            GeneralLedgerAccountId = revenueAccount.Id,
-            SortOrder = sort,
-            LineMemo = ticket.TicketNumber,
-            DebitAmount = 0m,
-            CreditAmount = paid
-        });
+            journalLines.Add(new JournalEntryLine
+            {
+                Id = Guid.NewGuid(),
+                JournalEntryId = journalId,
+                GeneralLedgerAccountId = revenueAccount.Id,
+                SortOrder = sort,
+                LineMemo = ticket.TicketNumber,
+                DebitAmount = 0m,
+                CreditAmount = deliveryRevenue
+            });
+        }
 
         var paymentLabel = BuildPaymentLabel(cash, whish, debit);
         var journal = new JournalEntry
@@ -204,58 +258,40 @@ public sealed class RepairDeliveryOrchestrator
             Lines = journalLines
         };
 
-        var description = $"Repair {ticket.TicketNumber}" +
-                          (string.IsNullOrWhiteSpace(ticket.DeviceSummary) ? "" : $" — {ticket.DeviceSummary.Trim()}");
-        if (description.Length > 512)
-            description = description[..509] + "...";
-
-        var plan = new CustomerInstallmentPlan
-        {
-            Id = planId,
-            PlanNumber = planNumber,
-            CrmCustomerId = customer.Id,
-            Description = description,
-            TotalAmount = debit,
-            DownPayment = 0m,
-            FinancedAmount = debit,
-            AmountPaid = 0m,
-            Status = InstallmentPlanStatus.Active,
-            StartDate = today,
-            InstallmentCount = 1,
-            Notes = $"Debit from repair {ticket.TicketNumber}",
-            OpeningJournalEntryId = journalId,
-            CreatedAtUtc = now,
-            Schedule =
-            [
-                new InstallmentScheduleItem
-                {
-                    Id = Guid.NewGuid(),
-                    PlanId = planId,
-                    Sequence = 1,
-                    DueDate = today,
-                    AmountDue = debit,
-                    AmountPaid = 0m,
-                    Status = InstallmentScheduleItemStatus.Pending
-                }
-            ]
-        };
-        InstallmentPlanService.RefreshScheduleStatuses(plan, today);
-
-        await using var tx = await _db.Database.BeginTransactionAsync(cancellationToken);
+        var postedJournalId = journalId;
+        var postedReference = journalReference;
         try
         {
-            _db.JournalEntries.Add(journal);
-            _db.CustomerInstallmentPlans.Add(plan);
+            if (journalLines.Count > 0)
+            {
+                _db.JournalEntries.Add(journal);
+            }
+            else
+            {
+                postedJournalId = debitSync.JournalEntryId ?? journalId;
+                var existingJournal = _db.JournalEntries.Local.FirstOrDefault(j => j.Id == postedJournalId)
+                    ?? await _db.JournalEntries.FirstOrDefaultAsync(j => j.Id == postedJournalId, cancellationToken);
+                postedReference = existingJournal?.Reference ?? journalReference;
+                if (existingJournal is null)
+                    _db.JournalEntries.Add(journal);
+            }
 
             ticket.AmountPaidCash = cash;
             ticket.AmountPaidWhish = whish;
             ticket.CashboxSessionId = paymentSessionId ?? openSession?.Id;
-            ticket.JournalEntryId = journalId;
+            ticket.JournalEntryId = postedJournalId;
             ticket.Status = RepairTicketStatus.Delivered;
             ticket.ModifiedAtUtc = now;
 
             await _db.SaveChangesAsync(cancellationToken);
             await _extras.SaveAsync(ticketId, debit, customer.Id, cancellationToken);
+            await _extras.SaveDebitLinkAsync(
+                ticketId,
+                planId,
+                debitSync.ScheduleItemId,
+                debitSync.JournalEntryId,
+                debitSync.JournalStandalone,
+                cancellationToken);
             await StampPaidAtIfNeededAsync(ticketId, cancellationToken);
             await tx.CommitAsync(cancellationToken);
         }
@@ -266,8 +302,8 @@ public sealed class RepairDeliveryOrchestrator
         }
 
         return RepairDeliveryOrchestratorResult.Ok(
-            journalReference,
-            journalId,
+            postedReference,
+            postedJournalId,
             cash,
             whish,
             debit,
@@ -340,26 +376,6 @@ public sealed class RepairDeliveryOrchestrator
 
         if (next > 9999)
             throw new InvalidOperationException("Daily repair journal sequence exhausted.");
-
-        return $"{prefix}{next:D4}";
-    }
-
-    private async Task<string> AllocatePlanNumberAsync(CancellationToken cancellationToken)
-    {
-        var prefix = $"PLAN-{DateTime.UtcNow:yyyyMMdd}-";
-        var last = await _db.CustomerInstallmentPlans.AsNoTracking()
-            .Where(p => p.PlanNumber.StartsWith(prefix))
-            .OrderByDescending(p => p.PlanNumber)
-            .Select(p => p.PlanNumber)
-            .FirstOrDefaultAsync(cancellationToken);
-
-        var next = 1;
-        if (!string.IsNullOrWhiteSpace(last) && last.Length >= prefix.Length + 4)
-        {
-            var suffix = last.AsSpan(prefix.Length);
-            if (suffix.Length == 4 && int.TryParse(suffix, NumberStyles.None, CultureInfo.InvariantCulture, out var i))
-                next = i + 1;
-        }
 
         return $"{prefix}{next:D4}";
     }

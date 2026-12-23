@@ -57,6 +57,7 @@ builder.Services.AddScoped<CancelledRepairCleanupService>();
 builder.Services.AddHostedService<CancelledRepairCleanupHostedService>();
 builder.Services.AddScoped<RepairTicketPaymentExtrasStore>();
 builder.Services.AddScoped<RepairTicketPartsService>();
+builder.Services.AddScoped<RepairDebitAccountService>();
 builder.Services.AddScoped<RepairDeliveryOrchestrator>();
 builder.Services.AddSingleton<Biktal.WebMVC.Services.WhishVoucherPriceStore>();
 builder.Services.AddSingleton<Biktal.WebMVC.Services.WhishAirtimePriceStore>();
@@ -141,6 +142,15 @@ using (var scope = app.Services.CreateScope())
         await db.Database.MigrateAsync();
         await services.GetRequiredService<RepairTicketPaymentExtrasStore>()
             .EnsureSchemaAsync();
+        try
+        {
+            await services.GetRequiredService<RepairDebitAccountService>().BackfillAsync();
+        }
+        catch (Exception ex)
+        {
+            db.ChangeTracker.Clear();
+            logger.LogError(ex, "Could not add recorded repair debits to customer Debit accounts.");
+        }
         await services.GetRequiredService<RepairTicketPartsService>()
             .EnsureReadyAsync();
 

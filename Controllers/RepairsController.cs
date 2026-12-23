@@ -21,6 +21,7 @@ public sealed class RepairsController : Controller
 
     private readonly ApplicationDbContext _db;
     private readonly RepairDeliveryOrchestrator _repairDelivery;
+    private readonly RepairDebitAccountService _repairDebits;
     private readonly RepairTicketPaymentExtrasStore _paymentExtras;
     private readonly RepairTicketPartsService _repairParts;
     private readonly CancelledRepairCleanupService _cancelledCleanup;
@@ -29,6 +30,7 @@ public sealed class RepairsController : Controller
     public RepairsController(
         ApplicationDbContext db,
         RepairDeliveryOrchestrator repairDelivery,
+        RepairDebitAccountService repairDebits,
         RepairTicketPaymentExtrasStore paymentExtras,
         RepairTicketPartsService repairParts,
         CancelledRepairCleanupService cancelledCleanup,
@@ -36,6 +38,7 @@ public sealed class RepairsController : Controller
     {
         _db = db;
         _repairDelivery = repairDelivery;
+        _repairDebits = repairDebits;
         _paymentExtras = paymentExtras;
         _repairParts = repairParts;
         _cancelledCleanup = cancelledCleanup;
@@ -217,6 +220,15 @@ public sealed class RepairsController : Controller
             }
         }
 
+        string? debitPlanNumber = null;
+        if (extras.DebitPlanId is Guid debitPlanId)
+        {
+            debitPlanNumber = await _db.CustomerInstallmentPlans.AsNoTracking()
+                .Where(p => p.Id == debitPlanId)
+                .Select(p => p.PlanNumber)
+                .FirstOrDefaultAsync(cancellationToken);
+        }
+
         var vm = new RepairTicketDetailViewModel
         {
             Id = ticket.Id,
@@ -237,6 +249,8 @@ public sealed class RepairsController : Controller
             AmountPaidDebit = extras.AmountPaidDebit,
             PaymentCrmCustomerId = extras.PaymentCrmCustomerId,
             PaymentCrmCustomerLabel = paymentCustomerLabel,
+            DebitPlanId = debitPlanNumber is null ? null : extras.DebitPlanId,
+            DebitPlanNumber = debitPlanNumber,
             Customers = customers,
             RepairParts = await _repairParts.LoadCatalogAsync(cancellationToken),
             SelectedParts = await _repairParts.LoadLinesAsync(ticket.Id, cancellationToken),
@@ -303,9 +317,42 @@ public sealed class RepairsController : Controller
             }
         }
 
+        var reopeningCancelled = ticket.Status == RepairTicketStatus.Cancelled;
         ticket.Status = status;
         ticket.ModifiedAtUtc = DateTimeOffset.UtcNow;
-        await _db.SaveChangesAsync(cancellationToken);
+
+        await using var tx = await _db.Database.BeginTransactionAsync(cancellationToken);
+        if (status == RepairTicketStatus.Cancelled || reopeningCancelled)
+        {
+            var extras = await _paymentExtras.LoadAsync(id, cancellationToken);
+            var debit = status == RepairTicketStatus.Cancelled ? 0m : extras.AmountPaidDebit;
+            var debitSync = await _repairDebits.SyncAsync(
+                ticket,
+                debit,
+                debit > 0m ? extras.PaymentCrmCustomerId : null,
+                cancellationToken);
+            if (!debitSync.Success)
+            {
+                await tx.RollbackAsync(cancellationToken);
+                TempData["RepairError"] = debitSync.Error;
+                return RedirectToAction(nameof(Ticket), new { id });
+            }
+
+            await _db.SaveChangesAsync(cancellationToken);
+            await _paymentExtras.SaveDebitLinkAsync(
+                id,
+                debitSync.PlanId,
+                debitSync.ScheduleItemId,
+                debitSync.JournalEntryId,
+                debitSync.JournalStandalone,
+                cancellationToken);
+        }
+        else
+        {
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+
+        await tx.CommitAsync(cancellationToken);
 
         TempData["RepairMessage"] = $"Status updated to {RepairTicketStatusLabels.Title(status)}.";
         return RedirectToAction(nameof(Ticket), new { id });
@@ -451,6 +498,19 @@ public sealed class RepairsController : Controller
         }
 
         var previousExtras = await _paymentExtras.LoadAsync(id, cancellationToken);
+        await using var tx = await _db.Database.BeginTransactionAsync(cancellationToken);
+        var debitSync = await _repairDebits.SyncAsync(
+            ticket,
+            paidDebit,
+            paidDebit > 0m ? paymentCrmCustomerId : null,
+            cancellationToken);
+        if (!debitSync.Success)
+        {
+            await tx.RollbackAsync(cancellationToken);
+            TempData["RepairError"] = debitSync.Error;
+            return RedirectToAction(nameof(Ticket), new { id });
+        }
+
         var previousPaid = ticket.AmountPaidCash + ticket.AmountPaidWhish + previousExtras.AmountPaidDebit;
         var previousQuote = ticket.EstimatedPrice ?? 0m;
         var previousFullyPaid = previousQuote > 0m && previousPaid + 0.009m >= previousQuote;
@@ -483,6 +543,14 @@ public sealed class RepairsController : Controller
             paidDebit,
             paidDebit > 0m ? paymentCrmCustomerId : null,
             cancellationToken);
+        await _paymentExtras.SaveDebitLinkAsync(
+            id,
+            debitSync.PlanId,
+            debitSync.ScheduleItemId,
+            debitSync.JournalEntryId,
+            debitSync.JournalStandalone,
+            cancellationToken);
+        await tx.CommitAsync(cancellationToken);
 
         DateTimeOffset? paidAt = previousExtras.PaidAtUtc;
         if (!fullyPaid)
@@ -498,7 +566,9 @@ public sealed class RepairsController : Controller
         }
         else
         {
-            var debitPart = paidDebit > 0m ? $", debit {paidDebit.ToString("C", money)}" : "";
+            var debitPart = paidDebit > 0m
+                ? $", debit {paidDebit.ToString("C", money)} added to Debit {debitSync.PlanNumber}"
+                : "";
             TempData["RepairMessage"] =
                 $"Updated — quote {(price?.ToString("C", money) ?? "—")}, cash {paidCash.ToString("C", money)}, Whish {paidWhish.ToString("C", money)}{debitPart}.";
         }
@@ -609,8 +679,18 @@ public sealed class RepairsController : Controller
             return RedirectToAction(nameof(Ticket), new { id });
         }
 
+        await using var tx = await _db.Database.BeginTransactionAsync(cancellationToken);
+        var debitSync = await _repairDebits.SyncAsync(ticket, 0m, null, cancellationToken);
+        if (!debitSync.Success)
+        {
+            await tx.RollbackAsync(cancellationToken);
+            TempData["RepairError"] = debitSync.Error;
+            return RedirectToAction(nameof(Ticket), new { id });
+        }
+
         _db.RepairTickets.Remove(ticket);
         await _db.SaveChangesAsync(cancellationToken);
+        await tx.CommitAsync(cancellationToken);
 
         TempData["RepairMessage"] = $"Ticket {ticket.TicketNumber} removed.";
         return RedirectToAction(nameof(Tickets));

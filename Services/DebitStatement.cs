@@ -49,6 +49,12 @@ public static class DebitStatement
     private static readonly Regex PosSalePattern = new(
         @"(?:Debit from POS sale|POS sale)\s+(POS-\d{8}-\d+)",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex RepairPattern = new(
+        @"Debit from repair\s+(RT-\d{8}-\d+)",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex SourceLinePattern = new(
+        @"(?:Debit from POS sale|POS sale)\s+(?<pos>POS-\d{8}-\d+)|Debit from repair\s+(?<repair>RT-\d{8}-\d+)",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     public static DebitNotes ParseNotes(string? notes, string? description)
     {
@@ -68,8 +74,18 @@ public static class DebitStatement
         if (discountMatch.Success)
             decimal.TryParse(discountMatch.Groups[1].Value, NumberStyles.Number, Money, out discount);
 
+        var sources = new List<DebitSourceRef>();
+        foreach (Match match in SourceLinePattern.Matches(cleaned))
+        {
+            if (match.Groups["pos"].Success)
+                sources.Add(new DebitSourceRef(match.Groups["pos"].Value, null));
+            else if (match.Groups["repair"].Success)
+                sources.Add(new DebitSourceRef(null, match.Groups["repair"].Value));
+        }
+
         var leftover = DiscountPattern.Replace(cleaned, string.Empty);
         leftover = PosSalePattern.Replace(leftover, string.Empty);
+        leftover = RepairPattern.Replace(leftover, string.Empty);
         leftover = leftover.Replace("·", "\n", StringComparison.Ordinal);
         var userNotes = string.Join(
             " ",
@@ -80,7 +96,8 @@ public static class DebitStatement
         return new DebitNotes(
             string.IsNullOrWhiteSpace(userNotes) ? null : userNotes,
             RoundMoney(discount),
-            saleNumbers);
+            saleNumbers,
+            sources);
     }
 
     public static DebitStatementResult Build(
@@ -206,6 +223,11 @@ public static class DebitStatement
         var charges = new List<DebitHistoryRowViewModel>();
         var usedSaleIds = new HashSet<Guid>();
         var scheduleIndex = 0;
+        var repairQueue = parsed.Sources
+            .Where(s => !string.IsNullOrWhiteSpace(s.RepairTicketNumber))
+            .Select(s => s.RepairTicketNumber!)
+            .ToList();
+        var sourceQueue = parsed.Sources.ToList();
 
         if (openedFromPos && saleQueue.Count > 0)
         {
@@ -218,6 +240,20 @@ public static class DebitStatement
             charges.Add(PosCharge(openingSale, amount, sortOrder: 0));
             scheduleIndex = schedule.Count > 0 ? 1 : 0;
             saleQueue.RemoveAt(0);
+            if (sourceQueue.Count > 0 && sourceQueue[0].PosSaleNumber is not null)
+                sourceQueue.RemoveAt(0);
+        }
+        else if (sourceQueue.Count > 0
+                 && sourceQueue[0].RepairTicketNumber is string openingRepair
+                 && description.StartsWith("Repair " + openingRepair, StringComparison.OrdinalIgnoreCase))
+        {
+            var netOpened = schedule.Count > 0
+                ? schedule[0].AmountDue
+                : RoundMoney(Math.Max(0m, totalAmount));
+            charges.Add(RepairCharge(openingRepair, openedAtUtc, netOpened, sortOrder: 0));
+            scheduleIndex = schedule.Count > 0 ? 1 : 0;
+            sourceQueue.RemoveAt(0);
+            repairQueue.RemoveAt(0);
         }
         else
         {
@@ -239,8 +275,29 @@ public static class DebitStatement
             scheduleIndex = schedule.Count > 0 ? 1 : 0;
         }
 
-        while (scheduleIndex < schedule.Count || saleQueue.Count > 0)
+        while (scheduleIndex < schedule.Count || saleQueue.Count > 0 || repairQueue.Count > 0)
         {
+            var nextSource = sourceQueue.Count > 0 ? sourceQueue[0] : null;
+            if (nextSource?.RepairTicketNumber is string nextRepair)
+            {
+                sourceQueue.RemoveAt(0);
+                repairQueue.RemoveAt(0);
+                DebitScheduleRef? repairSchedule = scheduleIndex < schedule.Count
+                    ? schedule[scheduleIndex]
+                    : null;
+                charges.Add(RepairCharge(
+                    nextRepair,
+                    repairSchedule is not null ? DateFromDueDate(repairSchedule.DueDate, openedAtUtc) : openedAtUtc,
+                    repairSchedule?.AmountDue ?? 0m,
+                    sortOrder: 2));
+                if (repairSchedule is not null)
+                    scheduleIndex++;
+                continue;
+            }
+
+            if (nextSource?.PosSaleNumber is not null)
+                sourceQueue.RemoveAt(0);
+
             var nextSale = saleQueue.FirstOrDefault(s => !usedSaleIds.Contains(s.Id));
             DebitScheduleRef? nextSchedule = scheduleIndex < schedule.Count
                 ? schedule[scheduleIndex]
@@ -313,6 +370,21 @@ public static class DebitStatement
         return firstSale.DebitAmount <= 0m || AmountsMatch(firstSale.DebitAmount, schedule[0].AmountDue);
     }
 
+    private static DebitHistoryRowViewModel RepairCharge(
+        string ticketNumber,
+        DateTimeOffset occurredAtUtc,
+        decimal amount,
+        int sortOrder) =>
+        new()
+        {
+            OccurredAtUtc = occurredAtUtc,
+            Kind = DebitHistoryKind.Charge,
+            Title = "Repair",
+            Detail = ticketNumber,
+            ChargeAmount = RoundMoney(amount),
+            SortOrder = sortOrder
+        };
+
     private static DebitHistoryRowViewModel PosCharge(DebitPosSaleRef sale, decimal amount, int sortOrder) =>
         new()
         {
@@ -377,7 +449,10 @@ public static class DebitStatement
         Math.Round(value, 2, MidpointRounding.AwayFromZero);
 }
 
+public sealed record DebitSourceRef(string? PosSaleNumber, string? RepairTicketNumber);
+
 public sealed record DebitNotes(
     string? UserNotes,
     decimal DiscountAmount,
-    IReadOnlyList<string> PosSaleNumbers);
+    IReadOnlyList<string> PosSaleNumbers,
+    IReadOnlyList<DebitSourceRef> Sources);

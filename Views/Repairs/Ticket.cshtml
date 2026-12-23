@@ -507,7 +507,20 @@
                             <span class="d-none d-sm-inline ms-1">Add customer</span>
                         </button>
                     </div>
-                    <p class="form-text small mb-0 mt-1">Required when any amount is on debit. Pick a registered customer or add a new one.</p>
+                    <p class="form-text small mb-0 mt-1">
+                        Required when any amount is on debit. Pick a registered customer or add a new one.
+                        @if (Model.DebitPlanId is Guid debitPlanId && !string.IsNullOrWhiteSpace(Model.DebitPlanNumber))
+                        {
+                            if (User.CanAccessSales())
+                            {
+                                <a asp-controller="Debits" asp-action="Detail" asp-route-id="@debitPlanId">Open Debit @Model.DebitPlanNumber</a>
+                            }
+                            else
+                            {
+                                <text>Added to Debit @Model.DebitPlanNumber.</text>
+                            }
+                        }
+                    </p>
                 </div>
 
                 @if (!Model.IsFullyPaid)

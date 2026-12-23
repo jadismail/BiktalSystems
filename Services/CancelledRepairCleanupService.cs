@@ -13,15 +13,18 @@ public sealed class CancelledRepairCleanupService
 
     private readonly ApplicationDbContext _db;
     private readonly RepairTicketPartsService _repairParts;
+    private readonly RepairDebitAccountService _repairDebits;
     private readonly ILogger<CancelledRepairCleanupService> _logger;
 
     public CancelledRepairCleanupService(
         ApplicationDbContext db,
         RepairTicketPartsService repairParts,
+        RepairDebitAccountService repairDebits,
         ILogger<CancelledRepairCleanupService> logger)
     {
         _db = db;
         _repairParts = repairParts;
+        _repairDebits = repairDebits;
         _logger = logger;
     }
 
@@ -70,6 +73,17 @@ public sealed class CancelledRepairCleanupService
                     "Skipped purge of cancelled repair {TicketNumber}: {Error}",
                     ticket.TicketNumber,
                     restored.Message);
+                expired.Remove(ticket);
+                continue;
+            }
+
+            var debitSync = await _repairDebits.SyncAsync(ticket, 0m, null, cancellationToken);
+            if (!debitSync.Success)
+            {
+                _logger.LogWarning(
+                    "Skipped purge of cancelled repair {TicketNumber}: {Error}",
+                    ticket.TicketNumber,
+                    debitSync.Error);
                 expired.Remove(ticket);
             }
         }

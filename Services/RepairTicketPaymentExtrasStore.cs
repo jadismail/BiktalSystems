@@ -23,6 +23,10 @@ public sealed class RepairTicketPaymentExtrasStore
             ALTER TABLE "RepairTickets" ADD COLUMN IF NOT EXISTS "AmountPaidDebit" numeric NOT NULL DEFAULT 0;
             ALTER TABLE "RepairTickets" ADD COLUMN IF NOT EXISTS "PaymentCrmCustomerId" uuid NULL;
             ALTER TABLE "RepairTickets" ADD COLUMN IF NOT EXISTS "PaidAtUtc" timestamp with time zone NULL;
+            ALTER TABLE "RepairTickets" ADD COLUMN IF NOT EXISTS "DebitPlanId" uuid NULL;
+            ALTER TABLE "RepairTickets" ADD COLUMN IF NOT EXISTS "DebitScheduleItemId" uuid NULL;
+            ALTER TABLE "RepairTickets" ADD COLUMN IF NOT EXISTS "DebitJournalEntryId" uuid NULL;
+            ALTER TABLE "RepairTickets" ADD COLUMN IF NOT EXISTS "DebitJournalStandalone" boolean NOT NULL DEFAULT FALSE;
             """,
             cancellationToken);
 
@@ -55,7 +59,11 @@ public sealed class RepairTicketPaymentExtrasStore
             .SqlQuery<RepairTicketPaymentExtrasRow>($"""
                 SELECT "AmountPaidDebit" AS "AmountPaidDebit",
                        "PaymentCrmCustomerId" AS "PaymentCrmCustomerId",
-                       "PaidAtUtc" AS "PaidAtUtc"
+                       "PaidAtUtc" AS "PaidAtUtc",
+                       "DebitPlanId" AS "DebitPlanId",
+                       "DebitScheduleItemId" AS "DebitScheduleItemId",
+                       "DebitJournalEntryId" AS "DebitJournalEntryId",
+                       "DebitJournalStandalone" AS "DebitJournalStandalone"
                 FROM "RepairTickets"
                 WHERE "Id" = {ticketId}
                 """)
@@ -65,7 +73,14 @@ public sealed class RepairTicketPaymentExtrasStore
         if (row is null)
             return RepairTicketPaymentExtras.Empty;
 
-        return new RepairTicketPaymentExtras(row.AmountPaidDebit, row.PaymentCrmCustomerId, row.PaidAtUtc);
+        return new RepairTicketPaymentExtras(
+            row.AmountPaidDebit,
+            row.PaymentCrmCustomerId,
+            row.PaidAtUtc,
+            row.DebitPlanId,
+            row.DebitScheduleItemId,
+            row.DebitJournalEntryId,
+            row.DebitJournalStandalone);
     }
 
     public async Task<IReadOnlyDictionary<Guid, RepairTicketPaymentExtras>> LoadAllAsync(
@@ -107,6 +122,28 @@ public sealed class RepairTicketPaymentExtrasStore
             cancellationToken);
     }
 
+    public async Task SaveDebitLinkAsync(
+        Guid ticketId,
+        Guid? debitPlanId,
+        Guid? debitScheduleItemId,
+        Guid? debitJournalEntryId,
+        bool debitJournalStandalone,
+        CancellationToken cancellationToken = default)
+    {
+        await EnsureSchemaAsync(cancellationToken);
+
+        await _db.Database.ExecuteSqlAsync(
+            $"""
+            UPDATE "RepairTickets"
+            SET "DebitPlanId" = {debitPlanId},
+                "DebitScheduleItemId" = {debitScheduleItemId},
+                "DebitJournalEntryId" = {debitJournalEntryId},
+                "DebitJournalStandalone" = {debitJournalStandalone}
+            WHERE "Id" = {ticketId}
+            """,
+            cancellationToken);
+    }
+
     public async Task StampPaidAtAsync(
         Guid ticketId,
         DateTimeOffset? paidAtUtc,
@@ -128,6 +165,10 @@ public sealed class RepairTicketPaymentExtrasStore
         public decimal AmountPaidDebit { get; set; }
         public Guid? PaymentCrmCustomerId { get; set; }
         public DateTimeOffset? PaidAtUtc { get; set; }
+        public Guid? DebitPlanId { get; set; }
+        public Guid? DebitScheduleItemId { get; set; }
+        public Guid? DebitJournalEntryId { get; set; }
+        public bool DebitJournalStandalone { get; set; }
     }
 
     private sealed class RepairTicketPaymentExtrasAllRow
@@ -142,7 +183,11 @@ public sealed class RepairTicketPaymentExtrasStore
 public readonly record struct RepairTicketPaymentExtras(
     decimal AmountPaidDebit,
     Guid? PaymentCrmCustomerId,
-    DateTimeOffset? PaidAtUtc)
+    DateTimeOffset? PaidAtUtc,
+    Guid? DebitPlanId = null,
+    Guid? DebitScheduleItemId = null,
+    Guid? DebitJournalEntryId = null,
+    bool DebitJournalStandalone = false)
 {
     public static RepairTicketPaymentExtras Empty => new(0m, null, null);
 }

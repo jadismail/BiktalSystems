@@ -126,6 +126,10 @@ public sealed class RepairTicketDetailViewModel
 
     public string? PaymentCrmCustomerLabel { get; init; }
 
+    public Guid? DebitPlanId { get; init; }
+
+    public string? DebitPlanNumber { get; init; }
+
     public IReadOnlyList<DebitCustomerOptionViewModel> Customers { get; init; } =
         Array.Empty<DebitCustomerOptionViewModel>();
 
