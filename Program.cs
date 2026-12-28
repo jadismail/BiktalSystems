@@ -50,6 +50,7 @@ builder.Services.ConfigureDbContext<ApplicationDbContext>((sp, options) =>
 
 builder.Services.AddScoped<CashboxSessionService>();
 builder.Services.AddScoped<InstallmentPlanService>();
+builder.Services.AddScoped<DebitAccountStatementService>();
 builder.Services.Configure<BackupOptions>(builder.Configuration.GetSection(BackupOptions.SectionName));
 builder.Services.AddScoped<DatabaseBackupService>();
 builder.Services.AddHostedService<WeeklyBackupHostedService>();

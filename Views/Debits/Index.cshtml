@@ -143,6 +143,10 @@
                                 </td>
                                 <td class="text-end bk-debits-col-actions">
                                     <div class="d-inline-flex gap-1 justify-content-end">
+                                        <a asp-action="Account" asp-route-id="@row.CustomerId" class="btn btn-sm btn-outline-secondary" title="Print statement for @row.CustomerName" target="_blank" rel="noopener">
+                                            <i class="bi bi-printer" aria-hidden="true"></i>
+                                            <span class="visually-hidden">Print statement</span>
+                                        </a>
                                         <a asp-action="Detail" asp-route-id="@row.Id" class="btn btn-sm btn-outline-primary" title="Open @row.PlanNumber">
                                             <i class="bi bi-pencil" aria-hidden="true"></i>
                                             <span class="visually-hidden">Open</span>

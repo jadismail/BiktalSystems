@@ -17,7 +17,12 @@
                 <li class="breadcrumb-item active" aria-current="page">@Model.PlanNumber</li>
             </ol>
         </nav>
-        <a asp-action="Index" class="btn btn-outline-secondary btn-sm fw-semibold">Back to debits</a>
+        <div class="d-flex flex-wrap gap-2">
+            <a asp-action="Account" asp-route-id="@Model.CustomerId" class="btn btn-outline-primary btn-sm fw-semibold" target="_blank" rel="noopener">
+                <i class="bi bi-printer me-1" aria-hidden="true"></i>Print statement
+            </a>
+            <a asp-action="Index" class="btn btn-outline-secondary btn-sm fw-semibold">Back to debits</a>
+        </div>
     </div>
 
     @if (TempData["CrmMessage"] is string okMsg)

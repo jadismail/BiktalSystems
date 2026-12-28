@@ -6717,7 +6717,7 @@ body.bk-page-inventory .bk-main {
 }
 
 .bk-customers-col-actions {
-  width: 5.75rem;
+  width: 8.25rem;
 }
 
 .bk-complaints-table {
@@ -6787,7 +6787,7 @@ body.bk-page-inventory .bk-main {
 }
 
 .bk-debits-col-actions {
-  width: 5.75rem;
+  width: 8.25rem;
   position: sticky;
   right: 0;
   background: var(--bk-surface, #fff);

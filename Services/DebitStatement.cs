@@ -287,9 +287,9 @@ public static class DebitStatement
                     : null;
                 charges.Add(RepairCharge(
                     nextRepair,
-                    repairSchedule is not null ? DateFromDueDate(repairSchedule.DueDate, openedAtUtc) : openedAtUtc,
+                    ChargeOccurredAt(repairSchedule, openedAtUtc),
                     repairSchedule?.AmountDue ?? 0m,
-                    sortOrder: 2));
+                    sortOrder: 20 + (repairSchedule?.Sequence ?? 0)));
                 if (repairSchedule is not null)
                     scheduleIndex++;
                 continue;
@@ -309,7 +309,7 @@ public static class DebitStatement
                 usedSaleIds.Add(nextSale.Id);
                 saleQueue.Remove(nextSale);
                 var amount = FirstPositive(nextSale.DebitAmount, nextSchedule?.AmountDue ?? 0m);
-                charges.Add(PosCharge(nextSale, amount, sortOrder: 2));
+                charges.Add(PosCharge(nextSale, amount, sortOrder: 20 + (nextSchedule?.Sequence ?? 0)));
                 if (nextSchedule is not null)
                     scheduleIndex++;
                 continue;
@@ -319,12 +319,12 @@ public static class DebitStatement
             {
                 charges.Add(new DebitHistoryRowViewModel
                 {
-                    OccurredAtUtc = DateFromDueDate(nextSchedule.DueDate, openedAtUtc),
+                    OccurredAtUtc = ChargeOccurredAt(nextSchedule, openedAtUtc),
                     Kind = DebitHistoryKind.Charge,
                     Title = "Debit added",
                     Detail = $"Charge {nextSchedule.Sequence}",
                     ChargeAmount = nextSchedule.AmountDue,
-                    SortOrder = 2
+                    SortOrder = 20 + nextSchedule.Sequence
                 });
                 scheduleIndex++;
                 continue;
@@ -334,7 +334,7 @@ public static class DebitStatement
             {
                 usedSaleIds.Add(nextSale.Id);
                 saleQueue.Remove(nextSale);
-                charges.Add(PosCharge(nextSale, FirstPositive(nextSale.DebitAmount), sortOrder: 2));
+                charges.Add(PosCharge(nextSale, FirstPositive(nextSale.DebitAmount), sortOrder: 40));
             }
         }
 
@@ -408,6 +408,15 @@ public static class DebitStatement
         if (description.StartsWith("POS sale ", StringComparison.OrdinalIgnoreCase))
             return null;
         return description.Trim();
+    }
+
+    private static DateTimeOffset ChargeOccurredAt(DebitScheduleRef? schedule, DateTimeOffset openedAtUtc)
+    {
+        if (schedule is null)
+            return openedAtUtc;
+
+        var fromDueDate = DateFromDueDate(schedule.DueDate, openedAtUtc);
+        return fromDueDate < openedAtUtc ? openedAtUtc : fromDueDate;
     }
 
     private static DateTimeOffset DateFromDueDate(DateOnly dueDate, DateTimeOffset fallback)

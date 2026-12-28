@@ -1,0 +1,399 @@
+@model DebitAccountStatementViewModel
+@using System.Globalization
+@{
+    Layout = null;
+    var money = CultureInfo.GetCultureInfo("en-US");
+    var printed = Model.PrintedAtLocal.ToString("d MMMM yyyy, HH:mm", money);
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Debit account · @Model.CustomerName</title>
+    <style>
+        @@page {
+            size: A4 portrait;
+            margin: 14mm 16mm;
+        }
+
+        * { box-sizing: border-box; }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            background: #e8eaed;
+            color: #1a1a1a;
+            font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+            font-size: 12.5px;
+            line-height: 1.45;
+        }
+
+        .bk-stmt-toolbar {
+            position: sticky;
+            top: 0;
+            z-index: 2;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            justify-content: flex-end;
+            padding: 12px 16px;
+            background: #fff;
+            border-bottom: 1px solid #d9dce1;
+        }
+
+        .bk-stmt-toolbar button,
+        .bk-stmt-toolbar a {
+            font: inherit;
+            font-weight: 650;
+            padding: 8px 14px;
+            border-radius: 8px;
+            text-decoration: none;
+            cursor: pointer;
+        }
+
+        .bk-stmt-toolbar button {
+            border: 0;
+            background: #1d4ed8;
+            color: #fff;
+        }
+
+        .bk-stmt-toolbar a {
+            border: 1px solid #c5c9d1;
+            background: #fff;
+            color: #1a1a1a;
+        }
+
+        .bk-stmt-sheet {
+            width: 210mm;
+            min-height: 297mm;
+            margin: 16px auto 32px;
+            padding: 16mm 16mm 18mm;
+            background: #fff;
+            box-shadow: 0 8px 28px rgba(0, 0, 0, 0.12);
+        }
+
+        .bk-stmt-head {
+            display: flex;
+            justify-content: space-between;
+            gap: 24px;
+            padding-bottom: 14px;
+            border-bottom: 2px solid #111;
+        }
+
+        .bk-stmt-store {
+            margin: 0;
+            font-size: 20px;
+            font-weight: 800;
+            letter-spacing: -0.02em;
+        }
+
+        .bk-stmt-kicker {
+            margin: 2px 0 0;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
+            color: #555;
+        }
+
+        .bk-stmt-title {
+            margin: 0;
+            text-align: right;
+            font-size: 22px;
+            font-weight: 800;
+            letter-spacing: 0.02em;
+        }
+
+        .bk-stmt-printed {
+            margin: 4px 0 0;
+            text-align: right;
+            color: #555;
+            font-size: 12px;
+        }
+
+        .bk-stmt-parties {
+            display: flex;
+            justify-content: space-between;
+            gap: 24px;
+            margin: 16px 0 14px;
+        }
+
+        .bk-stmt-label {
+            margin: 0 0 4px;
+            font-size: 10px;
+            font-weight: 800;
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
+            color: #666;
+        }
+
+        .bk-stmt-customer-name {
+            margin: 0;
+            font-size: 16px;
+            font-weight: 800;
+        }
+
+        .bk-stmt-customer-meta {
+            margin: 2px 0 0;
+            color: #333;
+        }
+
+        .bk-stmt-summary {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 10px;
+            margin: 0 0 16px;
+        }
+
+        .bk-stmt-summary div {
+            border: 1px solid #d5d8de;
+            padding: 10px 12px;
+        }
+
+        .bk-stmt-summary span {
+            display: block;
+            font-size: 10px;
+            font-weight: 800;
+            letter-spacing: 0.1em;
+            text-transform: uppercase;
+            color: #666;
+        }
+
+        .bk-stmt-summary strong {
+            display: block;
+            margin-top: 2px;
+            font-size: 16px;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .bk-stmt-summary .bk-stmt-due {
+            border-color: #111;
+            background: #f6f6f6;
+        }
+
+        table.bk-stmt-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        .bk-stmt-table th,
+        .bk-stmt-table td {
+            padding: 7px 6px;
+            vertical-align: top;
+            border-bottom: 1px solid #e2e4e8;
+        }
+
+        .bk-stmt-table th {
+            text-align: left;
+            font-size: 10px;
+            font-weight: 800;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: #444;
+            border-bottom: 1.5px solid #111;
+        }
+
+        .bk-stmt-table th.num,
+        .bk-stmt-table td.num {
+            text-align: right;
+            white-space: nowrap;
+            font-variant-numeric: tabular-nums;
+            width: 22mm;
+        }
+
+        .bk-stmt-table td.date {
+            white-space: nowrap;
+            width: 28mm;
+        }
+
+        .bk-stmt-line-title {
+            font-weight: 700;
+        }
+
+        .bk-stmt-line-detail,
+        .bk-stmt-line-note,
+        .bk-stmt-line-item {
+            color: #333;
+            font-size: 11.5px;
+        }
+
+        .bk-stmt-line-item {
+            padding-left: 10px;
+        }
+
+        .bk-stmt-line-note {
+            font-style: italic;
+        }
+
+        .bk-stmt-credit { color: #0f6b3c; font-weight: 700; }
+        .bk-stmt-charge { font-weight: 700; }
+
+        .bk-stmt-empty {
+            padding: 28px 8px;
+            text-align: center;
+            color: #555;
+        }
+
+        .bk-stmt-foot {
+            margin-top: 18px;
+            padding-top: 10px;
+            border-top: 1px solid #ccc;
+            color: #555;
+            font-size: 11px;
+            display: flex;
+            justify-content: space-between;
+            gap: 16px;
+        }
+
+        .bk-stmt-sign {
+            margin-top: 28px;
+            display: flex;
+            justify-content: space-between;
+            gap: 32px;
+        }
+
+        .bk-stmt-sign div {
+            flex: 1;
+            border-top: 1px solid #999;
+            padding-top: 6px;
+            color: #555;
+            font-size: 11px;
+        }
+
+        @@media print {
+            html, body { background: #fff; }
+            .bk-stmt-toolbar { display: none !important; }
+            .bk-stmt-sheet {
+                width: auto;
+                min-height: 0;
+                margin: 0;
+                padding: 0;
+                box-shadow: none;
+            }
+            .bk-stmt-table tr,
+            .bk-stmt-sign,
+            .bk-stmt-summary,
+            .bk-stmt-head {
+                break-inside: avoid;
+            }
+            thead { display: table-header-group; }
+        }
+    </style>
+</head>
+<body>
+    <div class="bk-stmt-toolbar">
+        <a href="javascript:window.close()">Close</a>
+        <button type="button" onclick="window.print()">Print A4</button>
+    </div>
+
+    <article class="bk-stmt-sheet">
+        <header class="bk-stmt-head">
+            <div>
+                <p class="bk-stmt-store">@Model.StoreName</p>
+                <p class="bk-stmt-kicker">Customer debit account</p>
+            </div>
+            <div>
+                <h1 class="bk-stmt-title">Account statement</h1>
+                <p class="bk-stmt-printed">Printed @printed</p>
+            </div>
+        </header>
+
+        <div class="bk-stmt-parties">
+            <div>
+                <p class="bk-stmt-label">Account of</p>
+                <p class="bk-stmt-customer-name">@Model.CustomerName</p>
+                @if (!string.IsNullOrWhiteSpace(Model.CustomerPhone))
+                {
+                    <p class="bk-stmt-customer-meta">@Model.CustomerPhone</p>
+                }
+                @if (!string.IsNullOrWhiteSpace(Model.CustomerEmail))
+                {
+                    <p class="bk-stmt-customer-meta">@Model.CustomerEmail</p>
+                }
+            </div>
+            <div style="text-align:right">
+                <p class="bk-stmt-label">Balance due</p>
+                <p class="bk-stmt-customer-name">@Model.BalanceDue.ToString("C", money)</p>
+            </div>
+        </div>
+
+        <section class="bk-stmt-summary" aria-label="Account totals">
+            <div>
+                <span>Charged</span>
+                <strong>@Model.TotalCharged.ToString("C", money)</strong>
+            </div>
+            <div>
+                <span>Paid</span>
+                <strong>@Model.TotalPaid.ToString("C", money)</strong>
+            </div>
+            <div class="bk-stmt-due">
+                <span>Balance due</span>
+                <strong>@Model.BalanceDue.ToString("C", money)</strong>
+            </div>
+        </section>
+
+        @if (Model.Lines.Count == 0)
+        {
+            <p class="bk-stmt-empty">This customer has no open debit balance.</p>
+        }
+        else
+        {
+            <table class="bk-stmt-table">
+                <thead>
+                    <tr>
+                        <th scope="col">Date</th>
+                        <th scope="col">Details</th>
+                        <th class="num" scope="col">Charge</th>
+                        <th class="num" scope="col">Payment</th>
+                        <th class="num" scope="col">Balance</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var line in Model.Lines)
+                    {
+                        <tr>
+                            <td class="date">@line.OccurredAtUtc.ToLocalTime().ToString("dd MMM yyyy", money)</td>
+                            <td>
+                                <div class="bk-stmt-line-title">@line.Title</div>
+                                @if (!string.IsNullOrWhiteSpace(line.Detail))
+                                {
+                                    <div class="bk-stmt-line-detail">@line.Detail</div>
+                                }
+                                @if (Model.DebitCount > 1)
+                                {
+                                    <div class="bk-stmt-line-detail">@line.PlanNumber</div>
+                                }
+                                @foreach (var item in line.Items)
+                                {
+                                    <div class="bk-stmt-line-item">@item</div>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(line.Note))
+                                {
+                                    <div class="bk-stmt-line-note">@line.Note</div>
+                                }
+                            </td>
+                            <td class="num bk-stmt-charge">@(line.Charge > 0m ? line.Charge.ToString("C", money) : "")</td>
+                            <td class="num bk-stmt-credit">@(line.Credit > 0m ? line.Credit.ToString("C", money) : "")</td>
+                            <td class="num">@line.BalanceAfter.ToString("C", money)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+
+        <div class="bk-stmt-sign">
+            <div>Customer</div>
+            <div>@Model.StoreName</div>
+        </div>
+
+        <footer class="bk-stmt-foot">
+            <span>This statement shows charges and payments on the customer debit account.</span>
+            @if (!string.IsNullOrWhiteSpace(Model.ReceiptFooter))
+            {
+                <span>@Model.ReceiptFooter</span>
+            }
+        </footer>
+    </article>
+</body>
+</html>

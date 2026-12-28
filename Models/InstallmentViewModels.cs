@@ -72,6 +72,8 @@ public sealed class InstallmentPlanListRowViewModel
 
     public string CustomerName { get; init; } = string.Empty;
 
+    public Guid CustomerId { get; init; }
+
     public string Description { get; init; } = string.Empty;
 
     public decimal TotalAmount { get; init; }
@@ -246,6 +248,55 @@ public sealed class InstallmentPaymentRowViewModel
     public string Method { get; init; } = string.Empty;
 
     public string? Notes { get; init; }
+}
+
+public sealed class DebitAccountStatementViewModel
+{
+    public Guid CustomerId { get; init; }
+
+    public string CustomerName { get; init; } = string.Empty;
+
+    public string? CustomerPhone { get; init; }
+
+    public string? CustomerEmail { get; init; }
+
+    public string StoreName { get; init; } = string.Empty;
+
+    public string? ReceiptFooter { get; init; }
+
+    public DateTime PrintedAtLocal { get; init; }
+
+    public decimal TotalCharged { get; init; }
+
+    public decimal TotalPaid { get; init; }
+
+    public decimal BalanceDue { get; init; }
+
+    public int DebitCount { get; init; }
+
+    public IReadOnlyList<DebitAccountStatementLineViewModel> Lines { get; init; } =
+        Array.Empty<DebitAccountStatementLineViewModel>();
+}
+
+public sealed class DebitAccountStatementLineViewModel
+{
+    public DateTimeOffset OccurredAtUtc { get; init; }
+
+    public string PlanNumber { get; init; } = string.Empty;
+
+    public string Title { get; init; } = string.Empty;
+
+    public string? Detail { get; init; }
+
+    public IReadOnlyList<string> Items { get; init; } = Array.Empty<string>();
+
+    public string? Note { get; init; }
+
+    public decimal Charge { get; init; }
+
+    public decimal Credit { get; init; }
+
+    public decimal BalanceAfter { get; init; }
 }
 
 public sealed class RecordInstallmentPaymentFormModel : IValidatableObject

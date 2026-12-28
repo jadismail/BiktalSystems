@@ -17,15 +17,18 @@ public sealed class DebitsController : Controller
     private readonly ApplicationDbContext _db;
     private readonly InstallmentPlanService _installments;
     private readonly CashboxSessionService _cashbox;
+    private readonly DebitAccountStatementService _statements;
 
     public DebitsController(
         ApplicationDbContext db,
         InstallmentPlanService installments,
-        CashboxSessionService cashbox)
+        CashboxSessionService cashbox,
+        DebitAccountStatementService statements)
     {
         _db = db;
         _installments = installments;
         _cashbox = cashbox;
+        _statements = statements;
     }
 
     [HttpGet]
@@ -229,6 +232,30 @@ public sealed class DebitsController : Controller
         });
     }
 
+    [HttpGet]
+    public async Task<IActionResult> Account(Guid id, CancellationToken cancellationToken)
+    {
+        var statement = await _statements.BuildAsync(id, cancellationToken);
+        if (statement is null)
+            return NotFound();
+
+        return View(statement);
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> Print(Guid id, CancellationToken cancellationToken)
+    {
+        var customerId = await _db.CustomerInstallmentPlans.AsNoTracking()
+            .Where(p => p.Id == id)
+            .Select(p => (Guid?)p.CrmCustomerId)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (customerId is null)
+            return NotFound();
+
+        return RedirectToAction(nameof(Account), new { id = customerId.Value });
+    }
+
     [HttpPost]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> RecordPayment(
@@ -325,6 +352,7 @@ public sealed class DebitsController : Controller
                 Id = p.Id,
                 PlanNumber = p.PlanNumber,
                 CustomerName = p.CrmCustomer.FullName,
+                CustomerId = p.CrmCustomerId,
                 Description = p.Description,
                 TotalAmount = p.TotalAmount,
                 BalanceDue = InstallmentPlanService.RoundMoney(p.TotalAmount - p.AmountPaid),

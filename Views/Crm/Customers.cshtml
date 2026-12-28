@@ -109,6 +109,13 @@
                                 <td class="text-end font-monospace small fw-semibold bk-customers-col-loyalty">@row.LoyaltyPoints.ToString("N0", CultureInfo.InvariantCulture)</td>
                                 <td class="text-end bk-customers-col-actions">
                                     <div class="d-inline-flex gap-1 justify-content-end">
+                                        @if (row.InstallmentPlanCount > 0)
+                                        {
+                                            <a asp-controller="Debits" asp-action="Account" asp-route-id="@row.Id" class="btn btn-sm btn-outline-secondary" title="Print debit account for @row.FullName" target="_blank" rel="noopener">
+                                                <i class="bi bi-printer" aria-hidden="true"></i>
+                                                <span class="visually-hidden">Print debit account</span>
+                                            </a>
+                                        }
                                         <a asp-action="Customer" asp-route-id="@row.Id" class="btn btn-sm btn-outline-primary" title="Edit @row.FullName">
                                             <i class="bi bi-pencil" aria-hidden="true"></i>
                                             <span class="visually-hidden">Edit</span>
